@@ -6,6 +6,7 @@ import { gh } from "./github.js";
 
 const MAX_PRS = 100; // one GraphQL call
 const SUMMARY = 240; // characters of a PR description kept for the video
+const MAX_TAGS = 100; // one GraphQL page
 
 // request: { production, stage }
 export async function whatsNew(repo, request) {
@@ -68,6 +69,20 @@ export async function whatsNew(repo, request) {
       .reverse(),
     authors: [...new Set([...items.map((item) => item.author), ...commits.map((commit) => commit.author)].filter(Boolean))]
   };
+}
+
+// The repository's git tags for the two dropdowns, newest commit first (a name sort puts v1.99 above v1.571).
+export async function tags(repo) {
+  const [owner, name] = repo.split("/");
+  const commit = "... on Commit { oid committedDate }";
+  const query = `query($owner: String!, $name: String!) { repository(owner: $owner, name: $name) {
+    refs(refPrefix: "refs/tags/", first: ${MAX_TAGS}, orderBy: { field: TAG_COMMIT_DATE, direction: DESC }) {
+      nodes { name target { ${commit} ... on Tag { target { ${commit} } } } } } } }`;
+  const answer = JSON.parse(await gh(["api", "graphql", "--input", "-"], { input: JSON.stringify({ query, variables: { owner, name } }) }));
+  return (answer.data?.repository?.refs?.nodes ?? []).map((tag) => {
+    const target = tag.target?.oid ? tag.target : tag.target?.target; // annotated tags point at a Tag object
+    return { name: tag.name, sha: target?.oid ?? null, date: target?.committedDate ?? null };
+  });
 }
 
 // What to compare: the commit an image tag was built from, else the text as a git ref.

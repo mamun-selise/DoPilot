@@ -8,7 +8,7 @@ import YAML from "yaml";
 import { home, isDeployment, paths } from "./config.js";
 import { deployEnvironment, environments } from "./environments.js";
 import { board } from "./release.js";
-import { whatsNew } from "./whatsNew.js";
+import { tags, whatsNew } from "./whatsNew.js";
 
 export const PR_FIELDS = [
   "number", "title", "url", "author", "isDraft", "headRefName", "baseRefName", "createdAt", "updatedAt",
@@ -45,6 +45,7 @@ export async function github(request, runner) {
   else if (request.action === "environments") log(`  ✓ ${answer.environments.services.length} service(s) read ${took}`);
   else if (request.action === "deployEnv") log(`  ✓ ${answer.deployment.merged ? "merged" : "opened"} ${answer.deployment.title} ${took}`);
   else if (request.action === "whatsNew") log(`  ✓ what's new: ${answer.whatsNew.items.length} pull request(s), ${answer.whatsNew.totalCommits} commit(s) ${took}`);
+  else if (request.action === "tags") log(`  ✓ ${answer.tags.length} tag(s) read ${took}`);
   else if (request.action === "board") log(`  ✓ board: ${answer.board.open.length} open, ${answer.board.merged.length} merged ${took}`);
   else if (request.action === "editSettings") log(`  ✓ ${answer.changed ? `updated: ${answer.changed}` : "nothing to change"} ${took}`);
   else log(`  ✓ ${request.action === "approve" ? "approved" : `merged (${request.method})`} ${took}`);
@@ -72,6 +73,7 @@ async function handle(request, runner) {
     }
     if (request.action === "board") return { ok: true, board: await board(repo) };
     if (request.action === "whatsNew") return { ok: true, whatsNew: await whatsNew(repo, request) };
+    if (request.action === "tags") return { ok: true, tags: await tags(repo) };
     if (request.action === "environments") return { ok: true, environments: await environments(repo) };
     if (request.action === "deployEnv") return { ok: true, deployment: await deployEnvironment(repo, request.deployment ?? {}, request.from) };
     if (request.action === "settings") return { ok: true, settings: await readSettings(repo) };

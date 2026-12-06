@@ -1,4 +1,4 @@
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { ArrowRight, Clapperboard, ExternalLink, RefreshCw } from "lucide-react";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { useT } from "../../lib/i18n/LocalizationProvider";
@@ -23,9 +23,10 @@ const hubTone: Record<HubStatus, "good" | "warn" | "neutral"> = {
   unconfigured: "neutral"
 };
 const tagsKey = (repo: string) => `blocks-app:whats-new:${repo.toLowerCase()}`;
+type RepoTag = { name: string; sha: string | null; date: string | null };
 
 // Release > What's new: the production and stage tags of a code repository in, a short video of what stage has
-// that production does not out. The runner compares the tags on GitHub (kora 0.2.14+); the video is drawn here.
+// that production does not out. The runner compares the tags on GitHub (kora 0.2.14+, tag lists 0.2.15+); the video is drawn here.
 export function WhatsNewPage() {
   const { t } = useT();
   const hub = usePullRequestHub();
@@ -49,6 +50,24 @@ export function WhatsNewPage() {
     }
     compare.reset();
   }, [selected?.github]);
+
+  // The tag dropdowns; runners older than kora 0.2.15 cannot list tags, so the fields stay free text there.
+  const repoTags = useQuery({
+    queryKey: ["repo-tags", route?.runnerId, selected?.github],
+    queryFn: async () => (await hub.askGitHub("RepositoryTags", route!.runnerId, selected!.github)).tags as RepoTag[],
+    enabled: hub.status === "online" && Boolean(route && selected),
+    retry: false,
+    staleTime: 60_000
+  });
+  const tagList = repoTags.data?.length ? repoTags.data : null;
+  const freeText = repoTags.isError || (repoTags.isSuccess && !tagList);
+
+  // With nothing remembered for the repository, stage starts at the newest tag and production at the one before.
+  useEffect(() => {
+    const [newest, previous] = tagList ?? [];
+    if (!newest) return;
+    setTags((current) => (current.production || current.stage ? current : { production: (previous ?? newest).name, stage: newest.name }));
+  }, [tagList]);
 
   function submit(event: FormEvent) {
     event.preventDefault();
@@ -83,25 +102,23 @@ export function WhatsNewPage() {
         <>
           <RepoPicker hub={hub} {...selection} selected={selected} route={route} />
           <form className="panel whats-new-form" onSubmit={submit}>
-            <label className="form-field">
-              <span>{t("whatsNew.production")}</span>
-              <input
-                value={tags.production}
-                onChange={(event) => setTags({ ...tags, production: event.target.value })}
-                placeholder="1a2b3c4-118-v1.4.0"
-                spellCheck={false}
-              />
-            </label>
+            <TagField
+              label={t("whatsNew.production")}
+              value={tags.production}
+              onChange={(production) => setTags({ ...tags, production })}
+              tags={tagList}
+              loading={repoTags.isPending && !freeText}
+              placeholder="1a2b3c4-118-v1.4.0"
+            />
             <ArrowRight size={18} className="whats-new-arrow" />
-            <label className="form-field">
-              <span>{t("whatsNew.stage")}</span>
-              <input
-                value={tags.stage}
-                onChange={(event) => setTags({ ...tags, stage: event.target.value })}
-                placeholder="9f8e7d6-131-v1.5.0"
-                spellCheck={false}
-              />
-            </label>
+            <TagField
+              label={t("whatsNew.stage")}
+              value={tags.stage}
+              onChange={(stage) => setTags({ ...tags, stage })}
+              tags={tagList}
+              loading={repoTags.isPending && !freeText}
+              placeholder="9f8e7d6-131-v1.5.0"
+            />
             <ActionButton
               type="submit"
               disabled={!tags.production.trim() || !tags.stage.trim() || compare.isPending}
@@ -109,7 +126,7 @@ export function WhatsNewPage() {
             >
               {compare.isPending ? t("whatsNew.working") : t("whatsNew.make")}
             </ActionButton>
-            <p className="muted whats-new-hint">{t("whatsNew.tagHint")}</p>
+            <p className="muted whats-new-hint">{tagList ? t("whatsNew.tagsHint") : t("whatsNew.tagHint")}</p>
           </form>
 
           {compare.isError ? (
@@ -127,6 +144,52 @@ export function WhatsNewPage() {
         </>
       )}
     </section>
+  );
+}
+
+// A dropdown of the repository's tags, or a text field when the runner cannot list them.
+function TagField({
+  label,
+  loading,
+  onChange,
+  placeholder,
+  tags,
+  value
+}: {
+  label: string;
+  loading: boolean;
+  onChange: (value: string) => void;
+  placeholder: string;
+  tags: RepoTag[] | null;
+  value: string;
+}) {
+  const { t } = useT();
+  if (!tags && !loading) {
+    return (
+      <label className="form-field">
+        <span>{label}</span>
+        <input value={value} onChange={(event) => onChange(event.target.value)} placeholder={placeholder} spellCheck={false} />
+      </label>
+    );
+  }
+  // A tag compared before but no longer among the newest stays choosable.
+  const kept = value && tags && !tags.some((tag) => tag.name === value);
+  return (
+    <label className="form-field">
+      <span>{label}</span>
+      <select value={value} onChange={(event) => onChange(event.target.value)} disabled={loading}>
+        {loading ? <option value={value}>{t("whatsNew.loadingTags")}</option> : null}
+        {!loading && !value ? <option value="">{t("whatsNew.pickTag")}</option> : null}
+        {kept ? <option value={value}>{value}</option> : null}
+        {tags?.map((tag) => (
+          <option key={tag.name} value={tag.name}>
+            {tag.name}
+            {tag.sha ? ` · ${tag.sha.slice(0, 7)}` : ""}
+            {tag.date ? ` · ${new Date(tag.date).toLocaleDateString()}` : ""}
+          </option>
+        ))}
+      </select>
+    </label>
   );
 }
 

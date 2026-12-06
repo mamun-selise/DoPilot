@@ -193,7 +193,7 @@ public sealed partial class RunnersHub(RunnerRegistry registry, ReleaseQueues qu
         catch (Exception error) when (error is not HubException)
         {
             log.LogWarning("gh request to {Runner} failed: {Error}", runner.Id, error.Message);
-            throw new HubException($"Runner {runner.Registration.Name} could not answer ({error.Message}). It may need a newer kora (PRs 0.2.3, repo settings 0.2.5, adding repositories 0.2.6, local clones 0.2.7, deployment repos 0.2.9, environments 0.2.11, what's new 0.2.14): run kora update there and restart kora start.");
+            throw new HubException($"Runner {runner.Registration.Name} could not answer ({error.Message}). It may need a newer kora (PRs 0.2.3, repo settings 0.2.5, adding repositories 0.2.6, local clones 0.2.7, deployment repos 0.2.9, environments 0.2.11, what's new 0.2.14, tag lists 0.2.15): run kora update there and restart kora start.");
         }
     }
 
@@ -220,6 +220,10 @@ public sealed partial class RunnersHub(RunnerRegistry registry, ReleaseQueues qu
         if (string.IsNullOrWhiteSpace(production) || string.IsNullOrWhiteSpace(stage)) throw new HubException("Enter both the production and the stage tag.");
         return AskGitHub(runnerId, github, new { action = "whatsNew", repo = github, production = production.Trim(), stage = stage.Trim(), from = CurrentUser });
     }
+
+    /// <summary>The repository's git tags, newest first, for the production and stage dropdowns (kora 0.2.15+).</summary>
+    public Task<JsonElement> RepositoryTags(string runnerId, string github) =>
+        AskGitHub(runnerId, github, new { action = "tags", repo = github, from = CurrentUser });
 
     // ---- Release > Ready to stage (kora 0.2.8+). The web app keeps the board (Blocks Data); merge queues run on a runner ----
 
