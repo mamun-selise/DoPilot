@@ -12,6 +12,7 @@ import { RepoSettingsPage } from "../../features/repoSettings/RepoSettingsPage";
 import { ReadyToStagePage } from "../../features/release/ReadyToStagePage";
 import { DeployToProdPage, DeployToStagePage } from "../../features/release/DeployPages";
 import { EnvironmentsPage } from "../../features/release/EnvironmentsPage";
+import { WhatsNewPage } from "../../features/release/WhatsNewPage";
 import { RunnersPage } from "../../features/runners/RunnersPage";
 
 const protectedRoutes = {
@@ -24,6 +25,7 @@ const protectedRoutes = {
   "/release/deploy-stage": DeployToStagePage,
   "/release/deploy-prod": DeployToProdPage,
   "/release/environments": EnvironmentsPage,
+  "/release/whats-new": WhatsNewPage,
   "/error": ErrorPage
 };
 

@@ -193,7 +193,7 @@ public sealed partial class RunnersHub(RunnerRegistry registry, ReleaseQueues qu
         catch (Exception error) when (error is not HubException)
         {
             log.LogWarning("gh request to {Runner} failed: {Error}", runner.Id, error.Message);
-            throw new HubException($"Runner {runner.Registration.Name} could not answer ({error.Message}). It may need a newer kora (PRs 0.2.3, repo settings 0.2.5, adding repositories 0.2.6, local clones 0.2.7, deployment repos 0.2.9, environments 0.2.11): run kora update there and restart kora start.");
+            throw new HubException($"Runner {runner.Registration.Name} could not answer ({error.Message}). It may need a newer kora (PRs 0.2.3, repo settings 0.2.5, adding repositories 0.2.6, local clones 0.2.7, deployment repos 0.2.9, environments 0.2.11, what's new 0.2.14): run kora update there and restart kora start.");
         }
     }
 
@@ -210,6 +210,15 @@ public sealed partial class RunnersHub(RunnerRegistry registry, ReleaseQueues qu
     {
         if (deployment.ValueKind != JsonValueKind.Object) throw new HubException("The deployment must be an object.");
         return AskGitHub(runnerId, github, new { action = "deployEnv", repo = github, deployment, from = CurrentUser });
+    }
+
+    // ---- Release > What's new (kora 0.2.14+): what stage has that production does not, in a code repository ----
+
+    /// <summary>The tags are image tags (sha-build-vVersion), git tags, branches or SHAs; the runner compares them on GitHub.</summary>
+    public Task<JsonElement> WhatsNew(string runnerId, string github, string production, string stage)
+    {
+        if (string.IsNullOrWhiteSpace(production) || string.IsNullOrWhiteSpace(stage)) throw new HubException("Enter both the production and the stage tag.");
+        return AskGitHub(runnerId, github, new { action = "whatsNew", repo = github, production = production.Trim(), stage = stage.Trim(), from = CurrentUser });
     }
 
     // ---- Release > Ready to stage (kora 0.2.8+). The web app keeps the board (Blocks Data); merge queues run on a runner ----

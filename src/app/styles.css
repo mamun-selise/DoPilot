@@ -297,6 +297,24 @@ section.wide { max-width: none; }
 @media (max-width: 520px) {
   .dash-runners { grid-template-columns: 1fr; justify-items: center; }
 }
+.whats-new-form { align-items: end; grid-template-columns: minmax(200px, 1fr) auto minmax(200px, 1fr) auto; }
+.whats-new-form input { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; min-height: 40px; }
+.whats-new-arrow { color: hsl(var(--muted-foreground)); margin-bottom: 11px; }
+.whats-new-hint { grid-column: 1 / -1; margin: 0; }
+.whats-new-player { gap: 12px; }
+.whats-new-canvas { aspect-ratio: 16 / 9; background: #0a1430; border-radius: calc(var(--radius) - 2px); cursor: pointer; display: block; height: auto; width: 100%; }
+.whats-new-canvas:fullscreen { border-radius: 0; object-fit: contain; }
+.whats-new-controls { align-items: center; display: flex; flex-wrap: wrap; gap: 8px; }
+.whats-new-scrub { accent-color: hsl(var(--primary)); flex: 1 1 160px; min-width: 120px; }
+.whats-new-skeleton { aspect-ratio: 16 / 9; display: block; width: 100%; }
+.whats-new-stats { margin-bottom: 4px; }
+.whats-new-kind { align-items: center; display: inline-flex; font-size: 13px; gap: 6px; white-space: nowrap; }
+.whats-new-commits summary { cursor: pointer; font-weight: 600; }
+.whats-new-commits ul { display: grid; font-size: 13px; gap: 6px; margin: 0; padding-left: 18px; }
+@media (max-width: 720px) {
+  .whats-new-form { grid-template-columns: 1fr; }
+  .whats-new-arrow { display: none; }
+}
 .pr-title { align-items: center; display: inline-flex; flex-wrap: wrap; font-weight: 600; gap: 4px; }
 .pr-title:hover { color: hsl(var(--primary)); }
 .mono-sm { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }
