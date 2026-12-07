@@ -1,30 +1,27 @@
-// The What's new release notes: the same comparison as the video, laid out as an A4 PDF and saved straight from the
-// browser. jsPDF is loaded only when a PDF is made, so the page itself stays light.
-import { cleanTitle, KIND_COLOR, type WhatsNew, type WhatsNewItem, type WhatsNewKind } from "./whatsNewVideo";
+// The What's new release notes: the same comparison as the video, laid out as an A4 PDF in the team's release note
+// shape (Stories, Tasks, Bugs; one "KEY: what changed" line each) and saved straight from the browser. jsPDF is
+// loaded only when a PDF is made, so the page itself stays light.
+import { cleanTitle, type WhatsNew, type WhatsNewItem } from "./whatsNewVideo";
 
 // Translated text the PDF prints; {name} placeholders are filled here.
 export type NotesText = {
-  title: string;
+  summary: string;
+  stories: string;
+  tasks: string;
+  bugs: string;
   production: string;
   stage: string;
   generated: string;
-  stats: string;
-  by: string;
-  merged: string;
-  commits: string;
   none: string;
   page: string;
-  status: string | null;
-  kinds: Record<WhatsNewKind, string>;
 };
 
-// Features first, maintenance last.
-const ORDER: WhatsNewKind[] = ["feature", "improvement", "fix", "chore"];
 const MARGIN = 18;
-const NAVY = "#0a1430";
-const INK = "#0f172a";
-const MUTED = "#64748b";
-const RULE = "#e2e8f0";
+const INK = "#1f2937";
+const MUTED = "#6b7280";
+const LINK = "#2563eb";
+const BODY = 10;
+const LINE = BODY * 0.5;
 
 export async function downloadReleaseNotes(data: WhatsNew, text: NotesText, fileName: string) {
   const { jsPDF } = await import("jspdf");
@@ -32,7 +29,8 @@ export async function downloadReleaseNotes(data: WhatsNew, text: NotesText, file
   const width = doc.internal.pageSize.getWidth();
   const height = doc.internal.pageSize.getHeight();
   const inner = width - 2 * MARGIN;
-  let y = 0;
+  const repoName = data.repo.split("/")[1] ?? data.repo;
+  let y = MARGIN;
 
   // Starts a new page when the next block of the given height would run into the footer.
   const room = (needed: number) => {
@@ -45,140 +43,109 @@ export async function downloadReleaseNotes(data: WhatsNew, text: NotesText, file
     doc.setFontSize(size);
     doc.setTextColor(color);
   };
-  // Sets the font and returns the value wrapped to the width.
-  const write = (value: string, size: number, color: string, style: "normal" | "bold" = "normal", maxWidth = inner) => {
-    font(size, color, style);
-    return doc.splitTextToSize(plain(value), maxWidth) as string[];
-  };
-  const lineHeight = (size: number) => size * 0.42;
 
-  // Header band: repository, the two tags, when it was made.
-  doc.setFillColor(NAVY);
-  doc.rect(0, 0, width, 46, "F");
-  doc.setFont("helvetica", "bold");
-  doc.setFontSize(9);
-  doc.setTextColor(KIND_COLOR.feature);
-  doc.text(plain(text.title.toUpperCase()), MARGIN, 14);
-  doc.setFontSize(22);
-  doc.setTextColor("#f8fafc");
-  doc.text(plain(data.repo.split("/")[1] ?? data.repo), MARGIN, 25);
-  doc.setFont("helvetica", "normal");
-  doc.setFontSize(11);
-  doc.setTextColor("#a5b4d0");
-  doc.text(plain(`${text.production} ${data.production.label}  ->  ${text.stage} ${data.stage.label}`), MARGIN, 33);
-  doc.setFontSize(9);
-  doc.text(plain(`${data.repo}  ·  ${fill(text.generated, { date: new Date().toLocaleDateString() })}`), MARGIN, 40);
-  y = 58;
-
-  const count = (kind: WhatsNewKind) => data.items.filter((item) => item.kind === kind).length;
-  const stats = fill(text.stats, {
-    prs: data.items.length,
-    features: count("feature") + count("improvement"),
-    fixes: count("fix"),
-    commits: data.totalCommits,
-    files: data.changedFiles,
-    authors: data.authors.length
-  });
-  for (const line of write(stats, 10, INK)) {
+  // Where it comes from, like the breadcrumb above a release page, then the version as the title.
+  font(9, MUTED);
+  doc.text(plain(`${data.repo}  ·  ${text.production} ${data.production.label} -> ${text.stage} ${data.stage.label}  ·  ${fill(text.generated, { date: new Date().toLocaleDateString() })}`), MARGIN, y);
+  y += 10;
+  font(20, "#111827", "bold");
+  for (const line of doc.splitTextToSize(plain(`[${repoName}] ${data.stage.label}`), inner) as string[]) {
     doc.text(line, MARGIN, y);
-    y += lineHeight(10);
-  }
-  if (text.status) {
-    y += 2;
-    for (const line of write(text.status, 9, "#b45309")) {
-      doc.text(line, MARGIN, y);
-      y += lineHeight(9);
-    }
-  }
-  y += 4;
-
-  if (!data.items.length) {
-    doc.text(write(text.none, 10, MUTED), MARGIN, y);
     y += 8;
   }
+  y += 4;
+  font(13, "#111827", "bold");
+  doc.text(plain(text.summary), MARGIN, y);
+  y += 4;
 
-  for (const kind of ORDER) {
-    const items = data.items.filter((item) => item.kind === kind);
-    if (!items.length) continue;
-    room(24);
-    y += 4;
-    doc.setFillColor(KIND_COLOR[kind]);
-    doc.circle(MARGIN + 1.6, y - 1.4, 1.6, "F");
-    font(13, INK, "bold");
-    doc.text(plain(`${text.kinds[kind]} (${items.length})`), MARGIN + 6, y);
-    y += 3;
-    doc.setDrawColor(RULE);
-    doc.setLineWidth(0.3);
-    doc.line(MARGIN, y, width - MARGIN, y);
-    y += 6;
-    for (const item of items) entry(item);
+  // Stories are features, Tasks improvements and maintenance, Bugs fixes. A release PR (dev into main) only
+  // repeats the PRs it carries, so it is left out.
+  const items = data.items.filter((item) => !(item.kind === "chore" && /^(dev|develop|stage|stg|release)$/i.test(item.head)));
+  const sections: [string, string, WhatsNewItem[]][] = [
+    [text.stories, "#16a34a", items.filter((item) => item.kind === "feature")],
+    [text.tasks, "#2563eb", items.filter((item) => item.kind === "improvement" || item.kind === "chore")],
+    [text.bugs, "#dc2626", items.filter((item) => item.kind === "fix")]
+  ];
+
+  if (!items.length) {
+    y += 8;
+    font(BODY, MUTED);
+    doc.text(plain(text.none), MARGIN, y);
   }
 
-  // One pull request: linked title, its summary, then who, when and how big.
+  for (const [title, color, list] of sections) {
+    if (!list.length) continue;
+    room(10 + 2 * LINE);
+    y += 6;
+    font(12, color, "bold");
+    doc.text(plain(title), MARGIN, y);
+    y += 7;
+    for (const item of list) entry(item);
+  }
+
+  // "KEY: description": the key links to the pull request and the description runs on after it, wrapping under it.
   function entry(item: WhatsNewItem) {
-    const title = write(`#${item.number}  ${cleanTitle(item.title)}`, 10.5, INK, "bold");
-    const summary = item.summary ? write(item.summary, 9, MUTED) : [];
-    room((title.length + summary.length + 1) * lineHeight(10.5) + 4);
-    font(10.5, INK, "bold");
-    title.forEach((line, n) => {
-      if (n === 0) doc.textWithLink(line, MARGIN, y, { url: item.url });
-      else doc.text(line, MARGIN, y);
-      y += lineHeight(10.5);
+    const issue = issueKey(item);
+    const key = issue ?? `#${item.number}`;
+    const description = describe(item, issue);
+    font(BODY, LINK);
+    const keyWidth = doc.getTextWidth(key) + 0.4;
+    font(BODY, INK);
+    const lines = wrap(`: ${description}`, inner - keyWidth, inner);
+    room(lines.length * LINE + 1.5);
+    font(BODY, LINK);
+    doc.textWithLink(key, MARGIN, y, { url: item.url });
+    doc.setDrawColor(LINK);
+    doc.setLineWidth(0.2);
+    doc.line(MARGIN, y + 0.7, MARGIN + keyWidth - 0.4, y + 0.7);
+    font(BODY, INK);
+    lines.forEach((line, n) => {
+      doc.text(line, n === 0 ? MARGIN + keyWidth : MARGIN, y);
+      y += LINE;
     });
-    if (summary.length) {
-      font(9, MUTED);
-      for (const line of summary) {
-        doc.text(line, MARGIN, y);
-        y += lineHeight(9);
+    y += 1.5;
+  }
+
+  // Words into lines in the current font: the first line is narrower, as it follows the key.
+  function wrap(value: string, first: number, rest: number) {
+    const lines: string[] = [];
+    let line = "";
+    for (const word of plain(value).split(/\s+/).filter(Boolean)) {
+      const next = line ? `${line} ${word}` : word;
+      if (!line || doc.getTextWidth(next) <= (lines.length ? rest : first)) line = next;
+      else {
+        lines.push(line);
+        line = word;
       }
     }
-    const meta = [
-      item.author ? fill(text.by, { author: `@${item.author}` }) : null,
-      item.mergedAt ? fill(text.merged, { date: new Date(item.mergedAt).toLocaleDateString() }) : null,
-      `+${item.additions} -${item.deletions}`,
-      item.labels.length ? item.labels.join(", ") : null
-    ].filter(Boolean);
-    for (const line of write(meta.join("  ·  "), 8, MUTED)) {
-      doc.text(line, MARGIN, y);
-      y += lineHeight(8);
-    }
-    y += 3.5;
-  }
-
-  if (data.commits.length) {
-    room(20);
-    y += 4;
-    font(13, INK, "bold");
-    doc.text(plain(fill(text.commits, { count: data.commits.length })), MARGIN, y);
-    y += 3;
-    doc.setDrawColor(RULE);
-    doc.line(MARGIN, y, width - MARGIN, y);
-    y += 6;
-    for (const commit of data.commits) {
-      const lines = write(`${commit.title}${commit.author ? `  (${commit.author})` : ""}`, 9, INK, "normal", inner - 18);
-      room(lines.length * lineHeight(9) + 2);
-      doc.setFont("courier", "normal");
-      doc.setTextColor(MUTED);
-      doc.text(commit.sha.slice(0, 7), MARGIN, y);
-      doc.setFont("helvetica", "normal");
-      doc.setTextColor(INK);
-      doc.text(lines, MARGIN + 18, y);
-      y += lines.length * lineHeight(9) + 1.5;
-    }
+    if (line) lines.push(line);
+    return lines;
   }
 
   // Page numbers last, once the page count is known.
   const pages = doc.getNumberOfPages();
   for (let page = 1; page <= pages; page++) {
     doc.setPage(page);
-    doc.setFont("helvetica", "normal");
-    doc.setFontSize(8);
-    doc.setTextColor(MUTED);
-    doc.text(plain(`${data.repo}  ·  ${data.production.label} -> ${data.stage.label}`), MARGIN, height - 10);
+    font(8, MUTED);
+    doc.text(plain(`[${repoName}] ${data.stage.label}`), MARGIN, height - 10);
     doc.text(fill(text.page, { page, pages }), width - MARGIN, height - 10, { align: "right" });
   }
 
   doc.save(`${fileName}.pdf`);
+}
+
+// The ticket a PR is for (IPEXAUDIT-2108), from its title or else its branch.
+function issueKey(item: WhatsNewItem) {
+  const pattern = /\b[A-Z][A-Z0-9]+-\d+\b/;
+  return item.title.match(pattern)?.[0] ?? item.head.toUpperCase().match(pattern)?.[0] ?? null;
+}
+
+// What changed, as one sentence: the PR description's first prose, else its title without the key and prefixes.
+function describe(item: WhatsNewItem, issue: string | null) {
+  const title = cleanTitle(issue ? item.title.replace(new RegExp(`\\[?${issue}\\]?\\s*[:|-]?\\s*`, "i"), "").trim() : item.title);
+  const text = (item.summary || title).trim();
+  const sentence = text.charAt(0).toUpperCase() + text.slice(1);
+  return /[.!?…]$/.test(sentence) ? sentence : `${sentence}.`;
 }
 
 // The built-in PDF fonts only know Latin-1: common typography is mapped to look-alikes and anything else dropped.

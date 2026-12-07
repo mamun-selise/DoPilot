@@ -82,7 +82,7 @@ export function WhatsNewPage() {
     mutationFn: async () => {
       const current = compare.data?.production.input === production && compare.data.stage.input === stage ? compare.data : null;
       const data = current ?? (await compare.mutateAsync());
-      await downloadReleaseNotes(data, notesText(data, t), `release-notes-${data.repo.split("/")[1]}-${data.stage.label}`.replace(/[^\w.-]+/g, "-"));
+      await downloadReleaseNotes(data, notesText(t), `release-notes-${data.repo.split("/")[1]}-${data.stage.label}`.replace(/[^\w.-]+/g, "-"));
     }
   });
   const busy = compare.isPending || notes.isPending;
@@ -375,27 +375,17 @@ function WhatsNewResult({ data }: { data: WhatsNew }) {
 }
 
 // Everything the release notes PDF prints, translated.
-function notesText(data: WhatsNew, t: ReturnType<typeof useT>["t"]): NotesText {
+function notesText(t: ReturnType<typeof useT>["t"]): NotesText {
   return {
-    title: t("whatsNew.pdf.title"),
+    summary: t("whatsNew.pdf.summary"),
+    stories: t("whatsNew.pdf.stories"),
+    tasks: t("whatsNew.pdf.tasks"),
+    bugs: t("whatsNew.pdf.bugs"),
     production: t("whatsNew.video.production"),
     stage: t("whatsNew.video.stage"),
     generated: t("whatsNew.pdf.generated"),
-    stats: t("whatsNew.pdf.stats"),
-    by: t("whatsNew.video.by"),
-    merged: t("whatsNew.pdf.merged"),
-    commits: t("whatsNew.commits"),
     none: t("whatsNew.noItems"),
-    page: t("whatsNew.pdf.page"),
-    status:
-      data.status === "identical"
-        ? t("whatsNew.identical")
-        : data.status === "behind"
-          ? t("whatsNew.behind")
-          : data.status === "diverged"
-            ? fill(t("whatsNew.pdf.diverged"), { count: data.behindBy })
-            : null,
-    kinds: { feature: t("whatsNew.kind.feature"), fix: t("whatsNew.kind.fix"), improvement: t("whatsNew.kind.improvement"), chore: t("whatsNew.kind.chore") }
+    page: t("whatsNew.pdf.page")
   };
 }
 
