@@ -37,6 +37,7 @@ export function WafTesterPage() {
   const [form, setForm] = useState({ method: "POST", url: "", headers: "", body: "", label: "", clientIp: "", country: "" });
   const [result, setResult] = useState<TestResult | null>(null);
   const [error, setError] = useState("");
+  const [saveError, setSaveError] = useState("");
   const [batchReport, setBatchReport] = useState("");
   const [rerunReport, setRerunReport] = useState("");
   const harInput = useRef<HTMLInputElement>(null);
@@ -98,15 +99,20 @@ export function WafTesterPage() {
     };
   };
 
+  // The verdict is worked out here and shown at once; saving it to the team history is separate, so a history
+  // problem never hides the result.
   const test = useMutation({
     mutationFn: async (tested: TestRequest) => {
       const outcome = runTest(tested, policy!, context());
-      await wafStore.addHistory([entryFor(tested, outcome, form.label.trim())]);
-      return outcome;
-    },
-    onSuccess: (outcome) => {
       setResult(outcome);
-      void refresh();
+      setSaveError("");
+      try {
+        await wafStore.addHistory([entryFor(tested, outcome, form.label.trim())]);
+        void refresh();
+      } catch (failure) {
+        setSaveError((failure as Error).message);
+      }
+      return outcome;
     },
     onError: (failure) => setError((failure as Error).message)
   });
@@ -115,7 +121,12 @@ export function WafTesterPage() {
     mutationFn: async (file: File) => {
       const requests = parseHar(await file.text()).slice(0, 500);
       const entries = requests.map((each) => entryFor(each, runTest(each, policy!, { host }), `HAR: ${file.name}`));
-      await wafStore.addHistory(entries);
+      setSaveError("");
+      try {
+        await wafStore.addHistory(entries);
+      } catch (failure) {
+        setSaveError((failure as Error).message);
+      }
       return entries;
     },
     onSuccess: (entries) => {
@@ -319,6 +330,7 @@ export function WafTesterPage() {
               </ActionButton>
             </div>
             {error ? <Alert tone="error">{error}</Alert> : null}
+            {saveError ? <Alert tone="warn">{fill(t("waf.history.notSaved"), { reason: saveError })}</Alert> : null}
           </form>
 
           <div className="panel">

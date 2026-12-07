@@ -1,3 +1,4 @@
+import { BlocksApiError } from "@seliseblocks/client";
 import { blocksClient } from "../../lib/blocks/client";
 import type { StoredPolicy } from "./policy";
 import type { TestRequest } from "./request";
@@ -74,7 +75,39 @@ type WafTestRecord = {
 };
 
 const FIELDS = ["at", "testedBy", "policyId", "policyLabel", "label", "method", "url", "headers", "body", "host", "path", "verdict", "score", "rules", "groups"];
-const tests = blocksClient.data.collection<WafTestRecord>("WafTest", { fields: FIELDS });
+const collection = blocksClient.data.collection<WafTestRecord>("WafTest", { fields: FIELDS });
+
+// Every call goes through here so a refusal says what it means instead of "Blocks API 400".
+const call = async <T,>(request: () => Promise<T>): Promise<T> => {
+  try {
+    return await request();
+  } catch (failure) {
+    if (!(failure instanceof BlocksApiError)) throw failure;
+    const detail = describeBody(failure.body);
+    const hint =
+      failure.status === 400 || failure.status === 404
+        ? " The shared history needs the WafTest schema in Blocks Data; run blocks data sync in the DoPilot repo."
+        : failure.status === 401 || failure.status === 403
+          ? " Your session may have expired or you lack access to the WafTest data; sign in again."
+          : "";
+    throw new Error(`Team history unavailable (Blocks Data ${failure.status}${detail ? `: ${detail}` : ""}).${hint}`);
+  }
+};
+const tests = {
+  list: (input: Parameters<typeof collection.list>[0]) => call(() => collection.list(input)),
+  create: (record: Parameters<typeof collection.create>[0]) => call(() => collection.create(record)),
+  update: (id: string, record: Parameters<typeof collection.update>[1]) => call(() => collection.update(id, record)),
+  delete: (id: string) => call(() => collection.delete(id))
+};
+
+function describeBody(body: unknown): string {
+  if (typeof body === "string") return body.slice(0, 200);
+  const record = body as { errors?: { message?: string }[] | Record<string, string[]>; message?: string; title?: string } | null;
+  if (!record) return "";
+  if (Array.isArray(record.errors)) return record.errors.map((error) => error.message).filter(Boolean).join("; ");
+  if (record.errors) return Object.values(record.errors).flat().join("; ");
+  return record.message ?? record.title ?? "";
+}
 
 const toRecord = (entry: NewHistoryEntry): Omit<WafTestRecord, "ItemId"> => ({
   at: entry.at,

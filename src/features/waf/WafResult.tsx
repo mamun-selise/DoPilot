@@ -28,6 +28,7 @@ export function WafResult({ policy, policyLabel, result }: { policy: Policy; pol
           {fill(t("waf.result.score"), { score: result.score, threshold: result.threshold })} · {t("waf.result.confidence")} <strong>{t(`waf.confidence.${result.confidence}` as TranslationKey)}</strong> · {policyLabel}
         </span>
       </div>
+      <p className="muted">{t(`waf.response.${result.verdict}` as TranslationKey)}</p>
       {result.decidedBy === "custom" ? <p className="muted">{fill(t("waf.result.byCustom"), { rule: result.decidingRule ?? "" })}</p> : null}
 
       <div className="waf-section-head">
