@@ -471,3 +471,71 @@ tbody tr:last-child td { border-bottom: 0; }
 .quick-actions { align-items: center; display: flex; flex-wrap: wrap; gap: 10px; justify-content: flex-end; }
 .quick-actions .checkbox-field { margin-right: auto; }
 .error-text { color: hsl(var(--destructive)); font-size: 13px; }
+
+/* WAF tester */
+.waf-modal { max-width: 760px; }
+.waf-bar { align-items: center; display: flex; flex-wrap: wrap; gap: 10px 14px; }
+.waf-engine { align-items: center; background: hsl(var(--secondary)); border-radius: 999px; display: inline-flex; font-size: 12px; font-weight: 600; gap: 6px; padding: 5px 11px; }
+.waf-dot { background: hsl(var(--success-fg)); border-radius: 999px; height: 8px; width: 8px; }
+.waf-inline { align-items: center; color: hsl(var(--muted-foreground)); display: inline-flex; font-size: 13px; font-weight: 600; gap: 8px; }
+.waf-inline input, .waf-inline select { background: transparent; border: 1px solid hsl(var(--border)); border-radius: var(--radius); color: hsl(var(--foreground)); font: inherit; font-weight: 400; min-height: 36px; padding: 0 10px; }
+.waf-inline input { width: 190px; }
+.waf-policy-select select { max-width: 420px; }
+.waf-policy-line { display: block; flex-basis: 100%; font-size: 12px; margin: 0; }
+.waf-grid { align-items: start; display: grid; gap: 12px; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); }
+.waf-grid > .panel { margin-bottom: 12px; }
+.waf-panel-title { color: hsl(var(--muted-foreground)); font-size: 12px; font-weight: 700; letter-spacing: 0.04em; margin: 0; text-transform: uppercase; }
+.waf-row { align-items: end; display: flex; flex-wrap: wrap; gap: 8px; }
+.waf-grow { flex: 1; min-width: 180px; }
+.waf-outline { border-color: hsl(var(--border)); }
+.waf-method-row { display: grid; gap: 10px; grid-template-columns: 110px minmax(0, 1fr); }
+.waf-mono, .waf-request textarea { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }
+.waf-request input, .waf-request select, .waf-history input, .waf-history select { background: transparent; color: hsl(var(--foreground)); font: inherit; min-height: 36px; }
+.waf-textarea { background: transparent; border: 1px solid hsl(var(--border)); border-radius: var(--radius); color: hsl(var(--foreground)); padding: 8px 10px; resize: vertical; width: 100%; }
+.waf-file-button { border-color: hsl(var(--border)); cursor: pointer; justify-self: start; }
+.waf-result { display: grid; gap: 10px; }
+.waf-result h4, .waf-compare h4 { font-size: 13px; margin: 6px 0 0; text-transform: uppercase; color: hsl(var(--muted-foreground)); }
+.waf-verdict-row { align-items: center; display: flex; flex-wrap: wrap; gap: 12px; }
+.waf-verdict { border-radius: 6px; color: #fff; font-size: 15px; font-weight: 800; letter-spacing: 0.03em; padding: 7px 12px; }
+.waf-verdict-block { background: hsl(0 72% 45%); }
+.waf-verdict-pass { background: hsl(146 64% 30%); }
+.waf-verdict-log { background: hsl(33 92% 40%); }
+.waf-text-block { color: hsl(0 72% 48%); }
+.waf-text-pass { color: hsl(var(--success-fg)); }
+.waf-section-head { align-items: center; display: flex; justify-content: space-between; }
+.waf-small { font-size: 12px; }
+.waf-small-button { border-color: hsl(var(--border)); font-size: 12px; min-height: 30px; padding: 0 9px; white-space: nowrap; }
+.waf-table { margin-bottom: 0; }
+.waf-table table { min-width: 640px; }
+.waf-table th, .waf-table td { padding: 8px 10px; vertical-align: top; }
+.waf-field code { font-size: 12px; overflow-wrap: anywhere; }
+.waf-matched { background: hsl(var(--warning-bg)); border-radius: 4px; color: hsl(var(--warning-fg)); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; margin: 4px 0; overflow-wrap: anywhere; padding: 2px 6px; }
+.waf-whatif td { border-top: 0; color: hsl(var(--muted-foreground)); font-size: 12px; padding-top: 0; }
+.waf-fix { background: hsl(var(--secondary)); border-radius: var(--radius); display: grid; gap: 8px; padding: 10px 12px; }
+.waf-fix p { margin: 0; font-size: 13px; }
+.waf-code { background: hsl(var(--card)); border: 1px solid hsl(var(--border)); border-radius: 6px; font-size: 11px; margin: 0; max-height: 240px; overflow: auto; padding: 8px; }
+.waf-custom-list, .waf-notes ul, .waf-compare ul { display: grid; gap: 6px; margin: 0; padding-left: 0; list-style: none; font-size: 13px; }
+.waf-custom-list p { margin: 4px 0 0; font-size: 12px; }
+.waf-tag { border-radius: 4px; display: inline-block; font-size: 11px; font-weight: 700; margin-right: 6px; padding: 2px 7px; background: hsl(var(--secondary)); color: hsl(var(--muted-foreground)); }
+.waf-tag-match, .waf-tag-block, .waf-tag-removed { background: hsl(0 72% 45% / 0.14); color: hsl(0 72% 45%); }
+.waf-tag-pass, .waf-tag-allow, .waf-tag-added { background: hsl(var(--success-bg)); color: hsl(var(--success-fg)); }
+.waf-tag-ambiguous, .waf-tag-clientDependent, .waf-tag-log, .waf-tag-changed { background: hsl(var(--warning-bg)); color: hsl(var(--warning-fg)); }
+.waf-notes summary { align-items: center; cursor: pointer; display: flex; font-size: 13px; font-weight: 600; gap: 4px; list-style: none; }
+.waf-notes[open] summary svg { transform: rotate(90deg); }
+.waf-notes ul { margin-top: 8px; padding-left: 18px; list-style: disc; }
+.waf-compare { display: grid; gap: 10px; max-height: 60vh; overflow: auto; }
+.waf-filters { display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); }
+.waf-search { grid-column: span 2; }
+.waf-history-row { cursor: pointer; }
+.waf-history-row:hover td { background: hsl(var(--secondary)); }
+.waf-break { max-width: 360px; overflow-wrap: anywhere; }
+.waf-rule-chips { display: flex; flex-wrap: wrap; gap: 4px; }
+.waf-rule-chips .chip { font-size: 11px; padding: 2px 7px; }
+.waf-history-actions { align-items: center; display: flex; flex-wrap: wrap; gap: 10px; }
+.waf-history-actions .icon-button { border-color: hsl(var(--border)); }
+.waf-purge { align-items: center; display: inline-flex; font-size: 13px; gap: 8px; margin-left: auto; }
+.waf-purge input { border: 1px solid hsl(var(--border)); border-radius: var(--radius); padding: 0 6px; width: 64px; }
+@media (max-width: 1100px) {
+  .waf-grid { grid-template-columns: 1fr; }
+  .waf-search { grid-column: auto; }
+}

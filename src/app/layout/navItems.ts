@@ -1,4 +1,4 @@
-import { Clapperboard, CloudUpload, GitCompareArrows, GitPullRequest, Layers, LayoutDashboard, Rocket, Server, Settings2, ShieldCheck, UserRound, type LucideIcon } from "lucide-react";
+import { Clapperboard, CloudUpload, GitCompareArrows, GitPullRequest, Layers, LayoutDashboard, Rocket, Server, Settings2, ShieldCheck, ShieldHalf, UserRound, type LucideIcon } from "lucide-react";
 import type { TranslationKey } from "../../lib/i18n/dictionary";
 
 export type NavLink = { href: string; labelKey: TranslationKey; icon: LucideIcon };
@@ -22,7 +22,8 @@ export const navItems: (NavLink | NavGroup)[] = [
       { href: "/release/environments", labelKey: "nav.release.environments", icon: GitCompareArrows },
       { href: "/release/whats-new", labelKey: "nav.release.whatsNew", icon: Clapperboard }
     ]
-  }
+  },
+  { href: "/waf-tester", labelKey: "nav.wafTester", icon: ShieldHalf }
 ];
 
 export const isGroup = (item: NavLink | NavGroup): item is NavGroup => "children" in item;

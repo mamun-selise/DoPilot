@@ -14,6 +14,7 @@ import { DeployToProdPage, DeployToStagePage } from "../../features/release/Depl
 import { EnvironmentsPage } from "../../features/release/EnvironmentsPage";
 import { WhatsNewPage } from "../../features/release/WhatsNewPage";
 import { RunnersPage } from "../../features/runners/RunnersPage";
+import { WafTesterPage } from "../../features/waf/WafTesterPage";
 
 const protectedRoutes = {
   "/": ProfilePage,
@@ -26,6 +27,7 @@ const protectedRoutes = {
   "/release/deploy-prod": DeployToProdPage,
   "/release/environments": EnvironmentsPage,
   "/release/whats-new": WhatsNewPage,
+  "/waf-tester": WafTesterPage,
   "/error": ErrorPage
 };
 
