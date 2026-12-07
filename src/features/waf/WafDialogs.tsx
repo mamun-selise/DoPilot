@@ -1,30 +1,58 @@
 import { FileUp } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useT } from "../../lib/i18n/LocalizationProvider";
 import type { TranslationKey } from "../../lib/i18n/dictionary";
 import { ActionButton } from "../../shared/ui/ActionButton";
 import { Alert } from "../../shared/ui/Alert";
 import { Modal } from "../../shared/ui/Modal";
-import { comparePolicies, readPolicy, shortSha, type StoredPolicy } from "./policy";
+import { comparePolicies, findPolicies, readPolicy, shortSha, type StoredPolicy } from "./policy";
 import { parseCurl, type TestRequest } from "./request";
 import { newId } from "./store";
 
-/** Paste or pick an exported WAF policy and name it (environment and commit), then keep it in the browser. */
+/**
+ * Paste or pick an exported WAF policy and name it (environment and commit), then keep it in the browser. An export
+ * that wraps several policies (e.g. a listener policy and the gateway's generic one) asks which to import.
+ */
 export function ImportPolicyDialog({ onClose, onImported }: { onClose: () => void; onImported: (policy: StoredPolicy) => void }) {
   const { t } = useT();
   const [text, setText] = useState("");
   const [label, setLabel] = useState("prod");
   const [commit, setCommit] = useState("");
+  const [choice, setChoice] = useState(0);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const found = useMemo(() => {
+    try {
+      return findPolicies(JSON.parse(text));
+    } catch {
+      return [];
+    }
+  }, [text]);
+  const picked = found[choice] ?? found[0];
+
+  // A wrapper that names its environment fills in the label.
+  useEffect(() => {
+    setChoice(0);
+    const environment = found[0]?.environment;
+    if (environment) setLabel(environment === "production" ? "prod" : environment);
+  }, [found]);
 
   async function save() {
     setError("");
     setBusy(true);
     try {
-      const raw = JSON.parse(text) as unknown;
-      readPolicy(raw); // refuse anything that is not a WAF policy
-      onImported({ id: newId(), label: label.trim() || "policy", commit: commit.trim(), sha: await shortSha(text.trim()), importedAt: new Date().toISOString(), raw });
+      JSON.parse(text); // a syntax error gets its own message
+      if (!picked) throw new Error(t("waf.import.noPolicy"));
+      readPolicy(picked.policy); // refuse anything that is not a WAF policy
+      onImported({
+        id: newId(),
+        label: [label.trim() || "policy", found.length > 1 ? picked.name : ""].filter(Boolean).join(" · "),
+        commit: commit.trim(),
+        sha: await shortSha(JSON.stringify(picked.policy)),
+        importedAt: new Date().toISOString(),
+        site: picked.site || undefined,
+        raw: picked.policy
+      });
     } catch (failure) {
       setError(failure instanceof SyntaxError ? t("waf.import.badJson") : (failure as Error).message);
     } finally {
@@ -49,6 +77,20 @@ export function ImportPolicyDialog({ onClose, onImported }: { onClose: () => voi
         <span>{t("waf.import.json")}</span>
         <textarea className="waf-mono" rows={12} value={text} onChange={(event) => setText(event.target.value)} placeholder='{ "name": "...", "properties": { "policySettings": ..., "customRules": ..., "managedRules": ... } }' />
       </label>
+      {found.length > 1 ? (
+        <label className="form-field">
+          <span>{fill(t("waf.import.which"), { count: found.length })}</span>
+          <select value={choice} onChange={(event) => setChoice(Number(event.target.value))}>
+            {found.map((each, index) => (
+              <option key={index} value={index}>
+                {each.name}
+                {each.appliesTo ? ` (${each.appliesTo})` : ""}
+              </option>
+            ))}
+          </select>
+        </label>
+      ) : null}
+      {picked?.site ? <p className="waf-small">{fill(t("waf.import.site"), { site: picked.site })}</p> : null}
       <label className="icon-button waf-file-button">
         <FileUp size={16} />
         {t("waf.import.file")}
@@ -159,3 +201,7 @@ function PolicySelect({ label, onChange, policies, value }: { label: string; onC
 
 export const policyName = (policy: StoredPolicy) =>
   [policy.label, policy.importedAt.slice(0, 10), policy.commit, `sha ${policy.sha}`].filter(Boolean).join(" · ");
+
+function fill(text: string, values: Record<string, string | number>) {
+  return text.replace(/\{(\w+)\}/g, (match, name: string) => (name in values ? String(values[name]) : match));
+}

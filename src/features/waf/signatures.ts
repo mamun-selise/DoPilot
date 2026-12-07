@@ -8,7 +8,8 @@ export const THRESHOLD = 5;
 
 // What a rule looks at: arguments (query, form and JSON values), their names, cookies, headers, the URI.
 export type Target = "ARGS" | "ARGS_NAMES" | "COOKIES" | "COOKIE_NAMES" | "HEADERS" | "UA_REFERER" | "URI" | "FILENAME" | "BODY";
-export type Transform = "urlDecode" | "htmlDecode" | "cmdLine" | "compress" | "removeNulls";
+// utf8Bytes: ModSecurity matches bytes, so a rule written for ¼ also hits the second byte of "ü" (C3 BC).
+export type Transform = "urlDecode" | "htmlDecode" | "cmdLine" | "compress" | "removeNulls" | "utf8Bytes";
 
 export type RequestFacts = {
   method: string;
@@ -28,6 +29,8 @@ export type Signature = {
   targets?: Target[];
   pattern?: RegExp;
   transforms?: Transform[];
+  /** For rules that compare a value with the request itself (e.g. its host) instead of a fixed pattern. */
+  testValue?: (value: string, request: RequestFacts) => { index: number; text: string } | null;
   /** Whole-request checks; return what is wrong ("" for nothing) and the field it is about. */
   check?: (request: RequestFacts) => { field: string; value: string } | null;
 };
@@ -75,6 +78,15 @@ export const SIGNATURES: Signature[] = [
     message: "GET or HEAD request with body content",
     severity: "CRITICAL",
     check: (request) => (/^(GET|HEAD)$/.test(request.method) && request.body.length > 0 ? { field: "REQUEST_BODY", value: `${request.body.length} bytes` } : null)
+  },
+  {
+    id: "920271",
+    group: "PROTOCOL-ENFORCEMENT",
+    message: "Invalid character in request (non printable characters)",
+    severity: "CRITICAL",
+    targets: ["ARGS", "ARGS_NAMES", "HEADERS", "URI"],
+    transforms: ["utf8Bytes"],
+    pattern: /[\x01-\x08\x0b\x0c\x0e-\x1f\x7f]/
   },
   { id: "920230", group: "PROTOCOL-ENFORCEMENT", message: "Multiple URL encoding detected", severity: "WARNING", targets: ["ARGS"], pattern: /%25[0-9a-f]{2}|%%[0-9a-f]{2}/i },
   { id: "920260", group: "PROTOCOL-ENFORCEMENT", message: "Unicode full/half width abuse attack attempt", severity: "WARNING", targets: ["URI"], pattern: /%u[fF]{2}[0-9a-fA-F]{2}/ },
@@ -222,6 +234,18 @@ export const SIGNATURES: Signature[] = [
     pattern: /(?:\binclude\s*\([^)]*|mosConfig_absolute_path|_CONF\[path\]|_SERVER\[DOCUMENT_ROOT\]|GALLERY_BASEDIR|path\[docroot\]|appserv_root|config\[root_dir\])=(?:file|ftps?|https?):\/\//i
   },
   { id: "931120", group: "RFI", message: "Possible remote file inclusion (RFI) attack: URL payload used with trailing question mark character (?)", severity: "CRITICAL", targets: ["ARGS"], pattern: /^(?:file|ftps?|https?):\/\/.*?\?+$/i },
+  {
+    id: "931130",
+    group: "RFI",
+    message: "Possible remote file inclusion (RFI) attack: off-domain reference/link",
+    severity: "CRITICAL",
+    targets: ["ARGS"],
+    testValue: (value, request) => {
+      const match = /^(?:file|ftps?|https?):\/\/([^/?#:@\s]+)/i.exec(value.trim());
+      const host = request.host.toLowerCase().replace(/:\d+$/, "");
+      return match && match[1]!.toLowerCase() !== host ? { index: 0, text: match[0] } : null;
+    }
+  },
   // RCE
   {
     id: "932100",
@@ -356,6 +380,7 @@ export const SIGNATURES: Signature[] = [
   { id: "941190", group: "XSS", message: "XSS using style sheets", severity: "CRITICAL", targets: XSS, transforms: ["urlDecode", "htmlDecode"], pattern: /<style[^>]*>[\s\S]*?(?:@import|expression\s*\(|behavior\s*:|url\s*\()/i },
   { id: "941210", group: "XSS", message: "IE XSS filters: obfuscated JavaScript", severity: "CRITICAL", targets: XSS, transforms: ["urlDecode", "htmlDecode"], pattern: /j[\s\x00]+a[\s\x00]*v[\s\x00]*a[\s\x00]*s[\s\x00]*c[\s\x00]*r[\s\x00]*i[\s\x00]*p[\s\x00]*t[\s\x00]*:/i },
   { id: "941300", group: "XSS", message: "IE XSS filters: object tag", severity: "CRITICAL", targets: XSS, transforms: ["urlDecode", "htmlDecode"], pattern: /<object[\s\S]*?(?:type|codetype|classid|code|data)\s*=/i },
+  { id: "941310", group: "XSS", message: "US-ASCII malformed encoding XSS filter - attack detected", severity: "CRITICAL", targets: XSS, transforms: ["utf8Bytes"], pattern: /\xbc[^\xbe>]*[\xbe>]|<[^\xbe]*\xbe/ },
   { id: "941350", group: "XSS", message: "UTF-7 encoding IE XSS", severity: "CRITICAL", targets: XSS, pattern: /\+ADw-.*(?:\+AD4-|>)|<.*\+AD4-/ },
   { id: "941360", group: "XSS", message: "JSFuck / Hieroglyphy obfuscation", severity: "CRITICAL", targets: XSS, pattern: /![!+ ]\[\]/ },
   // SQLI

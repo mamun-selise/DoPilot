@@ -7,11 +7,12 @@ import { Alert } from "../../shared/ui/Alert";
 import { ConfirmDialog } from "../../shared/ui/ConfirmDialog";
 import { EmptyState } from "../../shared/ui/EmptyState";
 import { PageHeader } from "../../shared/ui/PageHeader";
+import { useCurrentUser, userDisplayName } from "../profile/useCurrentUser";
 import { runTest, resolveUrl, type TestResult } from "./engine";
 import { readPolicy, type Policy, type StoredPolicy } from "./policy";
 import { headersToText, maskRequest, parseHar, textToHeaders, type TestRequest } from "./request";
 import { SIGNATURES } from "./signatures";
-import { newId, wafStore, type HistoryEntry } from "./store";
+import { wafStore, type HistoryEntry, type NewHistoryEntry } from "./store";
 import { ComparePoliciesDialog, CurlDialog, ImportPolicyDialog, policyName } from "./WafDialogs";
 import { WafHistory } from "./WafHistory";
 import { WafResult } from "./WafResult";
@@ -19,15 +20,17 @@ import { WafResult } from "./WafResult";
 const ACTIVE_KEY = "blocks-app:waf:policy";
 const HOST_KEY = "blocks-app:waf:host";
 const METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"];
-type Dialog = "import" | "curl" | "compare" | "delete" | null;
+type Dialog = "import" | "curl" | "compare" | "delete" | { purgeDays: number } | null;
 
 // WAF tester: paste a request (cURL or HAR), see whether the imported Azure WAF policy would block it, which rules
-// fire on which field, and the exclusion that would let it through. Everything runs and stays in the browser.
+// fire on which field, and the exclusion that would let it through. Tests run in the browser; policies stay there
+// too, while the history is shared by the team in Blocks Data.
 export function WafTesterPage() {
   const { t } = useT();
   const queryClient = useQueryClient();
   const policies = useQuery({ queryKey: ["waf", "policies"], queryFn: wafStore.listPolicies });
-  const history = useQuery({ queryKey: ["waf", "history"], queryFn: wafStore.listHistory });
+  const history = useQuery({ queryKey: ["waf", "history"], queryFn: wafStore.listHistory, refetchInterval: 30_000, retry: false });
+  const me = useCurrentUser();
   const [activeId, setActiveId] = useState(() => localStorage.getItem(ACTIVE_KEY) ?? "");
   const [host, setHost] = useState(() => localStorage.getItem(HOST_KEY) ?? "");
   const [dialog, setDialog] = useState<Dialog>(null);
@@ -61,14 +64,27 @@ export function WafTesterPage() {
   }, [policy]);
 
   const refresh = () => queryClient.invalidateQueries({ queryKey: ["waf"] });
+
+  // Tests from before the history was shared were kept in this browser; move them to Blocks Data once.
+  const moved = useRef(false);
+  useEffect(() => {
+    if (!history.isSuccess || moved.current) return;
+    moved.current = true;
+    wafStore
+      .moveLocalHistory()
+      .then((count) => {
+        if (count) void refresh();
+      })
+      .catch(() => undefined);
+  }, [history.isSuccess]);
   const request = (): TestRequest => ({ method: form.method, url: form.url.trim() || "/", headers: textToHeaders(form.headers), body: form.body });
   const context = () => ({ host, clientIp: form.clientIp.trim() || undefined, country: form.country.trim() || undefined });
 
-  const entryFor = (tested: TestRequest, outcome: TestResult, label: string, base?: HistoryEntry): HistoryEntry => {
+  const entryFor = (tested: TestRequest, outcome: TestResult, label: string, base?: HistoryEntry): NewHistoryEntry => {
     const active = outcome.hits.filter((hit) => hit.state === "active");
     return {
-      id: base?.id ?? newId(),
       at: base?.at ?? new Date().toISOString(),
+      testedBy: base?.testedBy ?? userDisplayName(me.data),
       policyId: stored!.id,
       policyLabel: policyName(stored!),
       label,
@@ -85,7 +101,7 @@ export function WafTesterPage() {
   const test = useMutation({
     mutationFn: async (tested: TestRequest) => {
       const outcome = runTest(tested, policy!, context());
-      await wafStore.saveHistory([entryFor(tested, outcome, form.label.trim())]);
+      await wafStore.addHistory([entryFor(tested, outcome, form.label.trim())]);
       return outcome;
     },
     onSuccess: (outcome) => {
@@ -99,7 +115,7 @@ export function WafTesterPage() {
     mutationFn: async (file: File) => {
       const requests = parseHar(await file.text()).slice(0, 500);
       const entries = requests.map((each) => entryFor(each, runTest(each, policy!, { host }), `HAR: ${file.name}`));
-      await wafStore.saveHistory(entries);
+      await wafStore.addHistory(entries);
       return entries;
     },
     onSuccess: (entries) => {
@@ -113,13 +129,15 @@ export function WafTesterPage() {
     mutationFn: async () => {
       const entries = history.data ?? [];
       let changed = 0;
-      const updated = entries.map((entry) => {
+      const updated = entries.flatMap((entry) => {
         const outcome = runTest(entry.request, policy!, { host: entry.host });
-        const next = entryFor(entry.request, outcome, entry.label, entry);
+        const next = { ...entryFor(entry.request, outcome, entry.label, entry), id: entry.id };
+        // Only results that changed are written back; the rest of the team's history stays as it was.
+        if (next.verdict === entry.verdict && next.score === entry.score && next.policyId === entry.policyId) return [];
         if (next.verdict !== entry.verdict || next.score !== entry.score) changed++;
-        return next;
+        return [next];
       });
-      await wafStore.saveHistory(updated);
+      await wafStore.updateHistory(updated);
       return { total: entries.length, changed };
     },
     onSuccess: (report) => {
@@ -128,11 +146,14 @@ export function WafTesterPage() {
     }
   });
 
-  async function purge(days: number) {
+  const oldEntries = (days: number) => {
     const cutoff = new Date(Date.now() - days * 86_400_000).toISOString();
-    await wafStore.deleteHistory((history.data ?? []).filter((entry) => entry.at < cutoff).map((entry) => entry.id));
-    void refresh();
-  }
+    return (history.data ?? []).filter((entry) => entry.at < cutoff);
+  };
+  const purge = useMutation({
+    mutationFn: (days: number) => wafStore.deleteHistory(oldEntries(days).map((entry) => entry.id)),
+    onSettled: () => void refresh()
+  });
 
   function load(tested: TestRequest, label = "") {
     const url = resolveUrl(tested, host);
@@ -310,12 +331,13 @@ export function WafTesterPage() {
       {stored ? (
         <WafHistory
           entries={history.data ?? []}
-          policies={list}
+          loading={history.isPending}
+          error={history.error?.message ?? purge.error?.message ?? rerun.error?.message ?? ""}
           onOpen={(entry) => {
             load(entry.request, entry.label);
             if (policy) setResult(runTest(entry.request, policy, { host: entry.host }));
           }}
-          onPurge={purge}
+          onPurge={(days) => setDialog({ purgeDays: days })}
           onRerun={() => rerun.mutate()}
           rerunning={rerun.isPending}
           rerunReport={rerunReport}
@@ -328,6 +350,7 @@ export function WafTesterPage() {
           onImported={async (imported: StoredPolicy) => {
             await wafStore.savePolicy(imported);
             setActiveId(imported.id);
+            if (imported.site) setHost(imported.site);
             setDialog(null);
             void refresh();
           }}
@@ -343,6 +366,17 @@ export function WafTesterPage() {
         />
       ) : null}
       {dialog === "compare" && stored ? <ComparePoliciesDialog activeId={stored.id} policies={list} onClose={() => setDialog(null)} /> : null}
+      {dialog && typeof dialog === "object" ? (
+        <ConfirmDialog
+          title={t("waf.history.purge")}
+          message={fill(t("waf.history.purgeConfirm"), { count: oldEntries(dialog.purgeDays).length, days: dialog.purgeDays })}
+          onCancel={() => setDialog(null)}
+          onConfirm={() => {
+            purge.mutate(dialog.purgeDays);
+            setDialog(null);
+          }}
+        />
+      ) : null}
       {dialog === "delete" && stored ? (
         <ConfirmDialog
           title={t("waf.policy.delete")}
@@ -368,7 +402,7 @@ function customCounts(policy: Policy, host: string) {
     if (!rule.enabled) counts.disabled++;
     else if (rule.type === "RateLimitRule") counts.rateLimit++;
     else if (host && hostCondition && !hostCondition.values.some((value) => matchesHost(hostCondition.operator, host, value))) counts.otherHost++;
-    else if (rule.conditions.some((condition) => condition.variable === "RemoteAddr" || condition.variable === "SocketAddr")) counts.clientDependent++;
+    else if (rule.conditions.some((condition) => condition.targets.some((target) => target.variable === "RemoteAddr" || target.variable === "SocketAddr"))) counts.clientDependent++;
     else counts.evaluate++;
   }
   return counts;
@@ -380,7 +414,13 @@ function matchesHost(operator: string, host: string, value: string) {
   if (operator === "Contains") return a.includes(b);
   if (operator === "EndsWith") return a.endsWith(b);
   if (operator === "BeginsWith") return a.startsWith(b);
-  if (operator === "RegEx") return new RegExp(value, "i").test(host);
+  if (operator === "RegEx") {
+    try {
+      return new RegExp(value, "i").test(host);
+    } catch {
+      return false;
+    }
+  }
   if (operator === "Any") return true;
   return a === b;
 }

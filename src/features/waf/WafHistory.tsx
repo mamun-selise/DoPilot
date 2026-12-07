@@ -2,28 +2,31 @@ import { RefreshCw, Trash2 } from "lucide-react";
 import { useMemo, useState } from "react";
 import { useT } from "../../lib/i18n/LocalizationProvider";
 import type { TranslationKey } from "../../lib/i18n/dictionary";
+import { Alert } from "../../shared/ui/Alert";
+import { Skeleton } from "../../shared/ui/Skeleton";
 import { GROUPS } from "./signatures";
-import type { StoredPolicy } from "./policy";
 import type { HistoryEntry } from "./store";
 
 const VERDICTS = ["block", "pass", "log", "allow"] as const;
 
-// Every test, newest first, filterable; a row loads back into the form. Re-run checks them all against the
-// active policy (after a policy change), purge drops old ones.
+// Every test of the team, newest first, filterable; a row loads back into the form. Re-run checks them all against
+// the active policy (after a policy change), purge drops old ones for everyone.
 export function WafHistory({
   entries,
+  error,
+  loading,
   onOpen,
   onPurge,
   onRerun,
-  policies,
   rerunning,
   rerunReport
 }: {
   entries: HistoryEntry[];
+  error: string;
+  loading: boolean;
   onOpen: (entry: HistoryEntry) => void;
   onPurge: (days: number) => void;
   onRerun: () => void;
-  policies: StoredPolicy[];
   rerunning: boolean;
   rerunReport: string;
 }) {
@@ -32,6 +35,8 @@ export function WafHistory({
   const [days, setDays] = useState(30);
   const set = (key: keyof typeof filters) => (event: { target: { value: string } }) => setFilters({ ...filters, [key]: event.target.value });
   const endpoints = useMemo(() => [...new Set(entries.map((entry) => entry.path))].sort(), [entries]);
+  // Policies are named as they were when tested: each teammate imports their own copies.
+  const policyLabels = useMemo(() => [...new Set(entries.map((entry) => entry.policyLabel))].sort(), [entries]);
   const shown = entries.filter((entry) => {
     const day = entry.at.slice(0, 10);
     const text = filters.text.trim().toLowerCase();
@@ -39,10 +44,10 @@ export function WafHistory({
       (!filters.group || entry.groups.includes(filters.group)) &&
       (!filters.verdict || entry.verdict === filters.verdict) &&
       (!filters.endpoint || entry.path === filters.endpoint) &&
-      (!filters.policy || entry.policyId === filters.policy) &&
+      (!filters.policy || entry.policyLabel === filters.policy) &&
       (!filters.from || day >= filters.from) &&
       (!filters.to || day <= filters.to) &&
-      (!text || `${entry.path} ${entry.label} ${entry.request.body} ${entry.rules.join(" ")}`.toLowerCase().includes(text))
+      (!text || `${entry.path} ${entry.label} ${entry.testedBy} ${entry.request.body} ${entry.rules.join(" ")}`.toLowerCase().includes(text))
     );
   });
 
@@ -83,10 +88,8 @@ export function WafHistory({
           <span>{t("waf.history.policy")}</span>
           <select value={filters.policy} onChange={set("policy")}>
             <option value="">{t("waf.history.any")}</option>
-            {policies.map((policy) => (
-              <option key={policy.id} value={policy.id}>
-                {policy.label} · {policy.sha}
-              </option>
+            {policyLabels.map((label) => (
+              <option key={label}>{label}</option>
             ))}
           </select>
         </label>
@@ -104,7 +107,10 @@ export function WafHistory({
         </label>
       </div>
 
-      {shown.length ? (
+      {error ? <Alert tone="error">{error}</Alert> : null}
+      {loading ? (
+        <Skeleton className="skeleton-line" />
+      ) : shown.length ? (
         <div className="table-shell waf-table">
           <table>
             <thead>
@@ -116,6 +122,7 @@ export function WafHistory({
                 <th>{t("waf.col.score")}</th>
                 <th>{t("waf.history.rules")}</th>
                 <th>{t("waf.history.labelBody")}</th>
+                <th>{t("waf.history.by")}</th>
               </tr>
             </thead>
             <tbody>
@@ -139,6 +146,7 @@ export function WafHistory({
                     </div>
                   </td>
                   <td className="waf-small waf-break">{entry.label || entry.request.body.slice(0, 120)}</td>
+                  <td className="waf-small">{entry.testedBy}</td>
                 </tr>
               ))}
             </tbody>

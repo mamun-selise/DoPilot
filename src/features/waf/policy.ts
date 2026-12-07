@@ -10,6 +10,8 @@ export type RuleOverride = { ruleId: string; group: string; enabled: boolean; ac
 export type MatchCondition = {
   variable: string; // RequestHeader, QueryString, RemoteAddr, …
   selector?: string;
+  // Application Gateway may list several variables; the condition matches when any of them does.
+  targets: { variable: string; selector?: string }[];
   operator: string;
   negate: boolean;
   values: string[];
@@ -41,6 +43,7 @@ export type Policy = {
 /** A policy as kept in the browser: the JSON as imported plus who/what/when it came from. */
 export type StoredPolicy = {
   id: string;
+  site?: string; // the host the policy was exported for, when the export says so
   label: string; // environment, e.g. prod
   commit: string;
   sha: string;
@@ -69,14 +72,50 @@ function readExclusion(raw: unknown): Exclusion {
   };
 }
 
-/** Reads policy JSON in either Azure shape; throws when it is neither. */
+const OPERATORS = ["Any", "IPMatch", "GeoMatch", "Equal", "Contains", "LessThan", "GreaterThan", "LessThanOrEqual", "GreaterThanOrEqual", "BeginsWith", "EndsWith", "RegEx"];
+const operatorName = (operator: string) => OPERATORS.find((each) => each.toLowerCase() === operator.toLowerCase()) ?? operator;
+
+const isPolicy = (value: unknown) => {
+  const source = obj(value);
+  const props = Object.keys(obj(source.properties)).length ? obj(source.properties) : source;
+  return pick(props, "managedRules") !== undefined || pick(props, "customRules") !== undefined;
+};
+
+/** A policy found in an import, with what the export says it applies to. */
+export type FoundPolicy = { name: string; appliesTo: string; policy: unknown; site: string; environment: string };
+
+/**
+ * The policies in an import: a bare policy, a list of them (`az ... list`), or a report that wraps them, e.g.
+ * { site, environment, listener_policy: { name, applies_to, policy }, generic_gateway_policy: { ... } }.
+ */
+export function findPolicies(raw: unknown): FoundPolicy[] {
+  const found: FoundPolicy[] = [];
+  const visit = (value: unknown, context: Json, depth: number) => {
+    if (Array.isArray(value)) return value.forEach((item) => visit(item, context, depth + 1));
+    const source = obj(value);
+    const site = str(source.site) || str(context.site);
+    const environment = str(source.environment) || str(context.environment);
+    if (isPolicy(source)) {
+      found.push({ name: str(context.name) || str(source.name) || "policy", appliesTo: str(context.applies_to), policy: source, site, environment });
+      return;
+    }
+    if (depth >= 3) return;
+    for (const child of Object.values(source))
+      if (child && typeof child === "object") visit(child, { ...source, site, environment, name: str(source.name), applies_to: str(source.applies_to) }, depth + 1);
+  };
+  visit(raw, {}, 0);
+  return found;
+}
+
+/** Reads policy JSON in either Azure shape (or the first policy of a wrapper); throws when there is none. */
 export function readPolicy(raw: unknown): Policy {
-  const root = obj(Array.isArray(raw) ? raw[0] : raw);
+  const root = obj(isPolicy(raw) ? raw : findPolicies(raw)[0]?.policy);
   const props = Object.keys(obj(root.properties)).length ? obj(root.properties) : root;
   const managed = obj(pick(props, "managedRules"));
   const sets = arr(pick(managed, "managedRuleSets"));
   const customRaw = pick(props, "customRules");
-  if (!sets.length && customRaw === undefined) throw new Error("No managedRules or customRules found; export the WAF policy as JSON (az network front-door waf-policy show).");
+  if (!sets.length && customRaw === undefined)
+    throw new Error("No WAF policy found: the JSON needs managedRules or customRules (az network front-door waf-policy show or az network application-gateway waf-policy show).");
   const appGateway = Array.isArray(customRaw) || pick(managed, "exclusions") !== undefined || str(root.type).toLowerCase().includes("applicationgateway");
   const settings = obj(pick(props, "policySettings"));
 
@@ -127,11 +166,16 @@ export function readPolicy(raw: unknown): Policy {
       conditions: arr(pick(rule, "matchConditions")).map((rawCondition) => {
         const condition = obj(rawCondition);
         // Application Gateway names the variables in a list; Front Door has one variable and selector.
-        const variable = obj(arr(pick(condition, "matchVariables"))[0]);
+        const listed = arr(pick(condition, "matchVariables")).map((each) => ({
+          variable: str(pick(obj(each), "variableName")),
+          selector: str(pick(obj(each), "selector")) || undefined
+        }));
+        const targets = listed.length ? listed : [{ variable: str(pick(condition, "matchVariable")), selector: str(pick(condition, "selector")) || undefined }];
         return {
-          variable: str(pick(condition, "matchVariable") ?? pick(variable, "variableName")),
-          selector: str(pick(condition, "selector") ?? pick(variable, "selector")) || undefined,
-          operator: str(pick(condition, "operator")),
+          variable: targets[0]!.variable,
+          selector: targets[0]!.selector,
+          targets,
+          operator: operatorName(str(pick(condition, "operator"))),
           negate: Boolean(pick(condition, "negateCondition", "negationConditon", "negationCondition")),
           values: arr(pick(condition, "matchValue", "matchValues")).map(str),
           transforms: arr(pick(condition, "transforms")).map(str)
@@ -144,7 +188,7 @@ export function readPolicy(raw: unknown): Policy {
   const hosts = new Set<string>();
   for (const rule of customRules)
     for (const condition of rule.conditions)
-      if (condition.variable === "RequestHeader" && condition.selector?.toLowerCase() === "host" && !condition.negate && /^(Equal|EndsWith|Contains|BeginsWith)$/.test(condition.operator))
+      if (condition.variable.startsWith("RequestHeader") && condition.selector?.toLowerCase() === "host" && !condition.negate && /^(Equal|EndsWith|Contains|BeginsWith)$/.test(condition.operator))
         for (const value of condition.values) if (/^[\w.-]+\.[a-z]{2,}$/i.test(value)) hosts.add(value.toLowerCase());
 
   return {

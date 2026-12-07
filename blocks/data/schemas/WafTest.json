@@ -1,0 +1,23 @@
+{
+  "schemaName": "WafTest",
+  "collectionName": "WafTests",
+  "schemaType": 1,
+  "description": "WAF tester history: one request tested against an imported WAF policy (Authorization and Cookie values masked) and its verdict, shared by the team.",
+  "fields": [
+    { "name": "at", "type": "DateTime", "isArray": false },
+    { "name": "testedBy", "type": "String", "isArray": false },
+    { "name": "policyId", "type": "String", "isArray": false },
+    { "name": "policyLabel", "type": "String", "isArray": false },
+    { "name": "label", "type": "String", "isArray": false },
+    { "name": "method", "type": "String", "isArray": false },
+    { "name": "url", "type": "String", "isArray": false },
+    { "name": "headers", "type": "String", "isArray": false },
+    { "name": "body", "type": "String", "isArray": false },
+    { "name": "host", "type": "String", "isArray": false },
+    { "name": "path", "type": "String", "isArray": false },
+    { "name": "verdict", "type": "String", "isArray": false },
+    { "name": "score", "type": "Int", "isArray": false },
+    { "name": "rules", "type": "String", "isArray": true },
+    { "name": "groups", "type": "String", "isArray": true }
+  ]
+}

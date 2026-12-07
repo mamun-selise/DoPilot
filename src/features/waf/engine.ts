@@ -167,9 +167,13 @@ function transform(value: string, transforms: Transform[]) {
     else if (each === "cmdLine") out = out.replace(/[\\"'^]/g, "").replace(/\s+/g, " ").toLowerCase();
     else if (each === "compress") out = out.replace(/\s+/g, " ");
     else if (each === "removeNulls") out = out.replace(/\x00/g, "");
+    else if (each === "utf8Bytes") out = Array.from(new TextEncoder().encode(out), (byte) => String.fromCharCode(byte)).join("");
   }
   return out;
 }
+
+/** Turns a byte string back into readable text for display (a cut multi-byte character shows as �). */
+const fromBytes = (text: string) => new TextDecoder().decode(Uint8Array.from(text, (char) => char.charCodeAt(0)));
 
 // Which exclusion match variables cover which fields (Front Door names first, then Application Gateway's).
 function exclusionKinds(variable: string): FieldKind[] {
@@ -200,12 +204,30 @@ function selectorMatches(operator: string, selector: string, name: string) {
   }
 }
 
+// OWASP CRS rule sets name groups in full (REQUEST-932-APPLICATION-ATTACK-RCE), DRS in short (RCE).
+const CRS_GROUPS: Record<string, string> = {
+  "METHOD-ENFORCEMENT": "REQUEST-911-METHOD-ENFORCEMENT",
+  "PROTOCOL-ENFORCEMENT": "REQUEST-920-PROTOCOL-ENFORCEMENT",
+  "PROTOCOL-ATTACK": "REQUEST-921-PROTOCOL-ATTACK",
+  LFI: "REQUEST-930-APPLICATION-ATTACK-LFI",
+  RFI: "REQUEST-931-APPLICATION-ATTACK-RFI",
+  RCE: "REQUEST-932-APPLICATION-ATTACK-RCE",
+  PHP: "REQUEST-933-APPLICATION-ATTACK-PHP",
+  NODEJS: "REQUEST-934-APPLICATION-ATTACK-NODEJS",
+  XSS: "REQUEST-941-APPLICATION-ATTACK-XSS",
+  SQLI: "REQUEST-942-APPLICATION-ATTACK-SQLI",
+  FIX: "REQUEST-943-APPLICATION-ATTACK-SESSION-FIXATION",
+  JAVA: "REQUEST-944-APPLICATION-ATTACK-JAVA"
+};
+const shortGroup = (group: string) =>
+  (Object.keys(CRS_GROUPS).find((key) => CRS_GROUPS[key]!.toLowerCase() === group.toLowerCase()) ?? group).toLowerCase();
+
 function findExclusion(policy: Policy, signature: { id: string; group: string }, field: Field) {
   return policy.exclusions.find(
     (exclusion) =>
       (exclusion.level === "policy" ||
         exclusion.level === "ruleSet" ||
-        (exclusion.level === "group" && exclusion.group?.toLowerCase() === signature.group.toLowerCase()) ||
+        (exclusion.level === "group" && shortGroup(exclusion.group ?? "") === shortGroup(signature.group)) ||
         (exclusion.level === "rule" && exclusion.ruleId === signature.id)) &&
       exclusionKinds(exclusion.matchVariable).includes(field.kind) &&
       selectorMatches(exclusion.operator, exclusion.selector, field.name)
@@ -233,7 +255,7 @@ function managedHits(policy: Policy, view: ReturnType<typeof inspect>): RuleHit[
     }
     for (const target of signature.targets ?? []) {
       for (const field of view.byTarget(target)) {
-        const match = test(signature, field.value);
+        const match = test(signature, field.value, view.facts);
         if (!match) continue;
         if (hits.some((hit) => hit.ruleId === signature.id && hit.field === field.key)) continue;
         const excludedBy = state === "active" ? findExclusion(policy, signature, field) : undefined;
@@ -244,10 +266,22 @@ function managedHits(policy: Policy, view: ReturnType<typeof inspect>): RuleHit[
   return hits;
 }
 
-function test(signature: Signature, value: string) {
+function test(signature: Signature, value: string, facts: RequestFacts) {
+  if (signature.testValue) {
+    const found = signature.testValue(value, facts);
+    return found ? { subject: value, ...found } : null;
+  }
   const subject = signature.transforms ? transform(value, signature.transforms) : value;
   const match = signature.pattern!.exec(subject);
-  return match ? { subject, index: match.index, text: match[0] } : null;
+  if (!match) return null;
+  // Byte-level matches are shown as text again, from the start of the character the match begins inside.
+  if (signature.transforms?.includes("utf8Bytes")) {
+    let start = match.index;
+    while (start > 0 && (subject.charCodeAt(start) & 0xc0) === 0x80) start--;
+    const prefix = fromBytes(subject.slice(0, start));
+    return { subject: fromBytes(subject), index: prefix.length, text: fromBytes(subject.slice(start, match.index + match[0].length)) };
+  }
+  return { subject, index: match.index, text: match[0] };
 }
 
 // ---- custom rules ----
@@ -283,12 +317,12 @@ function applyTransforms(value: string, transforms: string[]) {
 type ConditionInput = { request: TestRequest; url: URL; host: string; context: TestContext; form: Map<string, string>; cookies: Map<string, string> };
 
 /** The values a condition looks at; "unknown" when they depend on the client (address, country). */
-function conditionValues(condition: MatchCondition, input: ConditionInput): string[] | "unknown" {
-  const selector = condition.selector?.toLowerCase();
-  switch (condition.variable) {
+function conditionValues(target: MatchCondition["targets"][number], operator: string, input: ConditionInput): string[] | "unknown" {
+  const selector = target.selector?.toLowerCase();
+  switch (target.variable) {
     case "RemoteAddr":
     case "SocketAddr":
-      if (condition.operator === "GeoMatch") return input.context.country ? [input.context.country.toUpperCase()] : "unknown";
+      if (operator === "GeoMatch") return input.context.country ? [input.context.country.toUpperCase()] : "unknown";
       return input.context.clientIp ? [input.context.clientIp] : "unknown";
     case "RequestMethod":
       return [input.request.method.toUpperCase()];
@@ -354,11 +388,15 @@ function operatorMatches(operator: string, value: string, wanted: string, caseSe
 }
 
 function conditionMatches(condition: MatchCondition, input: ConditionInput, caseSensitive: boolean): boolean | "unknown" {
-  const values = conditionValues(condition, input);
-  if (values === "unknown") return "unknown";
-  const hit =
-    condition.operator === "Any" ||
-    values.some((value) => condition.values.some((wanted) => operatorMatches(condition.operator, applyTransforms(value, condition.transforms), wanted, caseSensitive)));
+  let hit = condition.operator === "Any";
+  let unknown = false;
+  for (const target of condition.targets) {
+    const values = conditionValues(target, condition.operator, input);
+    if (values === "unknown") unknown = true;
+    else if (values.some((value) => condition.values.some((wanted) => operatorMatches(condition.operator, applyTransforms(value, condition.transforms), wanted, caseSensitive))))
+      hit = true;
+  }
+  if (!hit && unknown) return "unknown";
   return condition.negate ? !hit : hit;
 }
 
@@ -482,13 +520,13 @@ export function exclusionJson(hits: RuleHit[], policy: Policy): string {
         {
           ruleSetType: drs.type,
           ruleSetVersion: drs.version,
-          ruleGroups: groupBy(group, (hit) => hit.group).map(([ruleGroupName, items]) => ({ ruleGroupName, rules: unique(items.map((hit) => hit.ruleId)).map((ruleId) => ({ ruleId })) }))
+          ruleGroups: groupBy(group, (hit) => ruleGroupName(hit.group, drs.type)).map(([ruleGroupName, items]) => ({ ruleGroupName, rules: unique(items.map((hit) => hit.ruleId)).map((ruleId) => ({ ruleId })) }))
         }
       ]
     }));
     return JSON.stringify(exclusions.length === 1 ? exclusions[0] : exclusions, null, 2);
   }
-  const overrides = groupBy(usable, (hit) => hit.group).map(([ruleGroupName, items]) => ({
+  const overrides = groupBy(usable, (hit) => ruleGroupName(hit.group, drs.type)).map(([ruleGroupName, items]) => ({
     ruleGroupName,
     rules: groupBy(items, (hit) => hit.ruleId).map(([ruleId, ruleHits]) => {
       const existing = policy.overrides.find((rule) => rule.ruleId === ruleId);
@@ -506,6 +544,8 @@ export function exclusionJson(hits: RuleHit[], policy: Policy): string {
   }));
   return JSON.stringify(overrides.length === 1 ? overrides[0] : { ruleGroupOverrides: overrides }, null, 2);
 }
+
+const ruleGroupName = (group: string, ruleSetType: string) => (/owasp/i.test(ruleSetType) ? CRS_GROUPS[group] ?? group : group);
 
 function groupBy<T>(items: T[], key: (item: T) => string): [string, T[]][] {
   const map = new Map<string, T[]>();
