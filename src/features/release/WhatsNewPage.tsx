@@ -1,5 +1,5 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { ArrowLeftRight, ArrowRight, Clapperboard, ExternalLink, RefreshCw } from "lucide-react";
+import { ArrowLeftRight, ArrowRight, Clapperboard, ExternalLink, FileText, RefreshCw } from "lucide-react";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { useT } from "../../lib/i18n/LocalizationProvider";
 import { ActionButton } from "../../shared/ui/ActionButton";
@@ -13,6 +13,7 @@ import { AddRepositoryButton, RepoPicker, useRepoSelection } from "../pullReques
 import { usePullRequestHub } from "../pullRequests/usePullRequests";
 import type { HubStatus } from "../runners/useRunners";
 import { WhatsNewPlayer } from "./WhatsNewPlayer";
+import { downloadReleaseNotes, type NotesText } from "./whatsNewPdf";
 import { buildScenes, cleanTitle, KIND_COLOR, type VideoText, type WhatsNew, type WhatsNewItem } from "./whatsNewVideo";
 
 const hubTone: Record<HubStatus, "good" | "warn" | "neutral"> = {
@@ -76,6 +77,17 @@ export function WhatsNewPage() {
   const problem =
     !production || !stage ? null : production === stage ? "same" : order(production) >= 0 && order(stage) > order(production) ? "swapped" : null;
 
+  // Release notes reuse the comparison on screen when it is for the same two tags, and compare first otherwise.
+  const notes = useMutation({
+    mutationFn: async () => {
+      const current = compare.data?.production.input === production && compare.data.stage.input === stage ? compare.data : null;
+      const data = current ?? (await compare.mutateAsync());
+      await downloadReleaseNotes(data, notesText(data, t), `release-notes-${data.repo.split("/")[1]}-${data.stage.label}`.replace(/[^\w.-]+/g, "-"));
+    }
+  });
+  const busy = compare.isPending || notes.isPending;
+  const canCompare = Boolean(production && stage) && problem !== "same";
+
   function submit(event: FormEvent) {
     event.preventDefault();
     if (production && stage && problem !== "same") compare.mutate();
@@ -138,13 +150,23 @@ export function WhatsNewPage() {
               loading={repoTags.isPending && !freeText}
               placeholder="v1.5.0"
             />
-            <ActionButton
-              type="submit"
-              disabled={!production || !stage || problem === "same" || compare.isPending}
-              icon={compare.isPending ? <RefreshCw size={16} className="spin" /> : <Clapperboard size={16} />}
-            >
-              {compare.isPending ? t("whatsNew.working") : t("whatsNew.make")}
-            </ActionButton>
+            <div className="whats-new-actions">
+              <ActionButton
+                type="submit"
+                disabled={!canCompare || busy}
+                icon={compare.isPending && !notes.isPending ? <RefreshCw size={16} className="spin" /> : <Clapperboard size={16} />}
+              >
+                {compare.isPending && !notes.isPending ? t("whatsNew.working") : t("whatsNew.make")}
+              </ActionButton>
+              <ActionButton
+                type="button"
+                disabled={!canCompare || busy}
+                onClick={() => notes.mutate()}
+                icon={notes.isPending ? <RefreshCw size={16} className="spin" /> : <FileText size={16} />}
+              >
+                {notes.isPending ? t("whatsNew.notesWorking") : t("whatsNew.notes")}
+              </ActionButton>
+            </div>
             <div className="whats-new-summary">
               {problem === "same" ? (
                 <Alert tone="warn">{t("whatsNew.same")}</Alert>
@@ -156,6 +178,7 @@ export function WhatsNewPage() {
                 </p>
               ) : null}
               {!tagList ? <p className="muted">{t("whatsNew.tagHint")}</p> : null}
+              {notes.isError && !compare.isError ? <Alert tone="error">{notes.error.message}</Alert> : null}
             </div>
           </form>
 
@@ -349,6 +372,31 @@ function WhatsNewResult({ data }: { data: WhatsNew }) {
       ) : null}
     </>
   );
+}
+
+// Everything the release notes PDF prints, translated.
+function notesText(data: WhatsNew, t: ReturnType<typeof useT>["t"]): NotesText {
+  return {
+    title: t("whatsNew.pdf.title"),
+    production: t("whatsNew.video.production"),
+    stage: t("whatsNew.video.stage"),
+    generated: t("whatsNew.pdf.generated"),
+    stats: t("whatsNew.pdf.stats"),
+    by: t("whatsNew.video.by"),
+    merged: t("whatsNew.pdf.merged"),
+    commits: t("whatsNew.commits"),
+    none: t("whatsNew.noItems"),
+    page: t("whatsNew.pdf.page"),
+    status:
+      data.status === "identical"
+        ? t("whatsNew.identical")
+        : data.status === "behind"
+          ? t("whatsNew.behind")
+          : data.status === "diverged"
+            ? fill(t("whatsNew.pdf.diverged"), { count: data.behindBy })
+            : null,
+    kinds: { feature: t("whatsNew.kind.feature"), fix: t("whatsNew.kind.fix"), improvement: t("whatsNew.kind.improvement"), chore: t("whatsNew.kind.chore") }
+  };
 }
 
 // t() has no parameters, so translated strings carry {name} placeholders filled here.

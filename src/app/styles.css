@@ -302,6 +302,7 @@ section.wide { max-width: none; }
 .whats-new-form .whats-new-label { align-items: center; color: hsl(var(--foreground)); display: inline-flex; font-size: 14px; gap: 8px; }
 .whats-new-step { align-items: center; background: hsl(var(--primary)); border-radius: 999px; color: hsl(var(--primary-foreground)); display: inline-flex; font-size: 12px; height: 20px; justify-content: center; width: 20px; }
 .whats-new-swap { margin-bottom: 2px; }
+.whats-new-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .whats-new-summary { display: grid; gap: 6px; grid-column: 1 / -1; }
 .whats-new-summary p { margin: 0; }
 .whats-new-plan { align-items: center; display: flex; flex-wrap: wrap; gap: 6px; }
