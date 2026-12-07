@@ -10,6 +10,29 @@ import { isJwtExpired } from "./jwt";
 const TOKEN_KEY = "blocks-app:access-token";
 const REFRESH_TOKEN_KEY = "blocks-app:refresh-token";
 const RETURN_KEY = "blocks-app:oidc-return-to";
+// "Remember me" on the login page. With it, tokens go to localStorage (they survive closing the tab) and an
+// expired session is renewed with IAM instead of sending the user back to the login page.
+const REMEMBER_KEY = "blocks-app:remember-me";
+
+export function rememberMe(): boolean {
+  try {
+    return localStorage.getItem(REMEMBER_KEY) !== "false";
+  } catch {
+    return false;
+  }
+}
+
+export function setRememberMe(remember: boolean): void {
+  try {
+    localStorage.setItem(REMEMBER_KEY, String(remember));
+  } catch {
+    // Storage blocked: the session simply ends with the tab, as without remember me.
+  }
+}
+
+function tokenStore(): Storage {
+  return rememberMe() ? localStorage : sessionStorage;
+}
 
 export type CallbackResult = { ok: true; returnTo: string } | { ok: false; message: string };
 
@@ -35,7 +58,7 @@ function notifySessionExpired(): void {
 function getAccessToken(): string | undefined {
   if (cachedAccessToken && !isJwtExpired(cachedAccessToken)) return cachedAccessToken;
 
-  const stored = sessionStorage.getItem(TOKEN_KEY);
+  const stored = tokenStore().getItem(TOKEN_KEY);
   if (stored && !isJwtExpired(stored)) {
     cachedAccessToken = stored;
     return stored;
@@ -44,11 +67,11 @@ function getAccessToken(): string | undefined {
   return undefined;
 }
 
-// Never written to storage by this app, deliberately: a refresh token is
-// long-lived, and anything readable from JS is readable by an XSS payload.
-// The access token is short-lived, so that one is persisted to keep a
-// reload from bouncing the user, and IAM's httpOnly session cookie
-// re-establishes the session once it expires.
+// Written to storage only with remember me, which is the user's explicit
+// trade: a refresh token is long-lived, and anything readable from JS is
+// readable by an XSS payload. Without it the refresh token stays in memory,
+// the short-lived access token is persisted to keep a reload from bouncing
+// the user, and IAM's httpOnly session cookie re-establishes the session.
 //
 // The stored value is still *read* as a fallback, for a host that can
 // re-establish a session but cannot reach this module's variables -- a
@@ -60,25 +83,29 @@ function getAccessToken(): string | undefined {
 function getRefreshToken(): string | undefined {
   if (cachedRefreshToken) return cachedRefreshToken;
 
-  const seeded = sessionStorage.getItem(REFRESH_TOKEN_KEY);
-  return seeded ?? undefined;
+  const stored = (rememberMe() ? localStorage.getItem(REFRESH_TOKEN_KEY) : null) ?? sessionStorage.getItem(REFRESH_TOKEN_KEY);
+  return stored ?? undefined;
 }
 
 function persistTokens(accessToken: string, refreshToken?: string): void {
   cachedAccessToken = accessToken;
-  sessionStorage.setItem(TOKEN_KEY, accessToken);
+  tokenStore().setItem(TOKEN_KEY, accessToken);
 
-  if (refreshToken) cachedRefreshToken = refreshToken;
+  if (refreshToken) {
+    cachedRefreshToken = refreshToken;
+    if (rememberMe()) localStorage.setItem(REFRESH_TOKEN_KEY, refreshToken);
+  }
 }
 
 function clearLocalTokens(): void {
   cachedAccessToken = undefined;
   cachedRefreshToken = undefined;
   sessionStorage.removeItem(TOKEN_KEY);
-  // This app never writes that key, but a host may have seeded it (see
-  // getRefreshToken) and an earlier build of this app may have persisted a
-  // real token there -- either way it must not survive a sign-out.
+  localStorage.removeItem(TOKEN_KEY);
+  // A host may have seeded the session key (see getRefreshToken) and remember
+  // me keeps a real token in the local one -- neither may survive a sign-out.
   sessionStorage.removeItem(REFRESH_TOKEN_KEY);
+  localStorage.removeItem(REFRESH_TOKEN_KEY);
 }
 
 // Passed to createBlocksClient as the `accessToken` resolver: returns the
@@ -152,12 +179,40 @@ async function refreshAccessToken(refreshToken: string): Promise<string | undefi
 // its claims in one round trip. `iam.me()` is a different, heavier call --
 // the full IAM user profile with roles/permissions -- and is used
 // separately on the Profile page; it is not a substitute for this check.
+//
+// With remember me, a failed check gets one renewal before the user counts as
+// signed out: in the default cookie flow IAM's short-lived session cookie is
+// renewed from its refresh cookie (POST /iam/v4/auth/refresh, cookies only);
+// with bearer tokens the refresh grant above runs instead.
 export async function fetchSessionClaims(): Promise<Record<string, unknown> | undefined> {
   try {
     return await blocksClient.auth.userInfo();
   } catch {
-    return undefined;
+    if (!rememberMe() || !(await renewSession())) return undefined;
+    try {
+      return await blocksClient.auth.userInfo();
+    } catch {
+      return undefined;
+    }
   }
+}
+
+let renewInFlight: Promise<boolean> | undefined;
+
+async function renewSession(): Promise<boolean> {
+  if (!renewInFlight) {
+    renewInFlight = (async () => {
+      if (getRefreshToken()) return Boolean(await forceRefreshAccessToken());
+      const response = await blocksClient.auth.refresh({}).catch(() => undefined);
+      if (!response || response.error) return false;
+      const accessToken = response.access_token ?? response.accessToken;
+      if (accessToken) persistTokens(accessToken, response.refresh_token ?? response.refreshToken);
+      return true;
+    })().finally(() => {
+      renewInFlight = undefined;
+    });
+  }
+  return renewInFlight;
 }
 
 export async function startLogin(returnTo?: string): Promise<void> {

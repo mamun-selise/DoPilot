@@ -298,9 +298,14 @@ section.wide { max-width: none; }
   .dash-runners { grid-template-columns: 1fr; justify-items: center; }
 }
 .whats-new-form { align-items: end; grid-template-columns: minmax(200px, 1fr) auto minmax(200px, 1fr) auto; }
-.whats-new-form input { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; min-height: 40px; }
-.whats-new-arrow { color: hsl(var(--muted-foreground)); margin-bottom: 11px; }
-.whats-new-hint { grid-column: 1 / -1; margin: 0; }
+.whats-new-field small { font-size: 12px; margin-top: -4px; }
+.whats-new-form .whats-new-label { align-items: center; color: hsl(var(--foreground)); display: inline-flex; font-size: 14px; gap: 8px; }
+.whats-new-step { align-items: center; background: hsl(var(--primary)); border-radius: 999px; color: hsl(var(--primary-foreground)); display: inline-flex; font-size: 12px; height: 20px; justify-content: center; width: 20px; }
+.whats-new-swap { margin-bottom: 2px; }
+.whats-new-summary { display: grid; gap: 6px; grid-column: 1 / -1; }
+.whats-new-summary p { margin: 0; }
+.whats-new-plan { align-items: center; display: flex; flex-wrap: wrap; gap: 6px; }
+.whats-new-form input, .whats-new-form select { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; min-height: 40px; }
 .whats-new-player { gap: 12px; }
 .whats-new-canvas { aspect-ratio: 16 / 9; background: #0a1430; border-radius: calc(var(--radius) - 2px); cursor: pointer; display: block; height: auto; width: 100%; }
 .whats-new-canvas:fullscreen { border-radius: 0; object-fit: contain; }
@@ -313,7 +318,7 @@ section.wide { max-width: none; }
 .whats-new-commits ul { display: grid; font-size: 13px; gap: 6px; margin: 0; padding-left: 18px; }
 @media (max-width: 720px) {
   .whats-new-form { grid-template-columns: 1fr; }
-  .whats-new-arrow { display: none; }
+  .whats-new-swap { justify-self: start; }
 }
 .pr-title { align-items: center; display: inline-flex; flex-wrap: wrap; font-weight: 600; gap: 4px; }
 .pr-title:hover { color: hsl(var(--primary)); }
@@ -370,6 +375,10 @@ pre { background: hsl(var(--foreground)); border-radius: var(--radius); color: h
 .auth-card h2 { font-size: 22px; margin: 0; }
 .auth-card > p { color: hsl(var(--muted-foreground)); margin: 0; }
 .auth-submit { justify-content: center; width: 100%; }
+.auth-remember { align-items: flex-start; cursor: pointer; display: flex; gap: 10px; }
+.auth-remember input { accent-color: hsl(var(--primary)); height: 16px; margin: 2px 0 0; width: 16px; }
+.auth-remember span { display: grid; font-size: 14px; font-weight: 600; gap: 2px; }
+.auth-remember small { color: hsl(var(--muted-foreground)); font-size: 12px; font-weight: 400; }
 
 /* Alerts */
 .alert { border-radius: 8px; font-size: 13px; line-height: 1.5; padding: 12px 14px; }

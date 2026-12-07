@@ -1,5 +1,5 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { ArrowRight, Clapperboard, ExternalLink, RefreshCw } from "lucide-react";
+import { ArrowLeftRight, ArrowRight, Clapperboard, ExternalLink, RefreshCw } from "lucide-react";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { useT } from "../../lib/i18n/LocalizationProvider";
 import { ActionButton } from "../../shared/ui/ActionButton";
@@ -69,9 +69,16 @@ export function WhatsNewPage() {
     setTags((current) => (current.production || current.stage ? current : { production: (previous ?? newest).name, stage: newest.name }));
   }, [tagList]);
 
+  // Plain-language check of the two picks before anything is compared: same tag, or production newer than stage.
+  const production = tags.production.trim();
+  const stage = tags.stage.trim();
+  const order = (name: string) => tagList?.findIndex((tag) => tag.name === name) ?? -1; // 0 is the newest
+  const problem =
+    !production || !stage ? null : production === stage ? "same" : order(production) >= 0 && order(stage) > order(production) ? "swapped" : null;
+
   function submit(event: FormEvent) {
     event.preventDefault();
-    if (tags.production.trim() && tags.stage.trim()) compare.mutate();
+    if (production && stage && problem !== "same") compare.mutate();
   }
 
   return (
@@ -103,30 +110,53 @@ export function WhatsNewPage() {
           <RepoPicker hub={hub} {...selection} selected={selected} route={route} />
           <form className="panel whats-new-form" onSubmit={submit}>
             <TagField
+              step={1}
               label={t("whatsNew.production")}
+              help={t("whatsNew.productionHelp")}
               value={tags.production}
               onChange={(production) => setTags({ ...tags, production })}
               tags={tagList}
               loading={repoTags.isPending && !freeText}
-              placeholder="1a2b3c4-118-v1.4.0"
+              placeholder="v1.4.0"
             />
-            <ArrowRight size={18} className="whats-new-arrow" />
+            <button
+              type="button"
+              className="icon-button whats-new-swap"
+              onClick={() => setTags({ production: tags.stage, stage: tags.production })}
+              title={t("whatsNew.swap")}
+              aria-label={t("whatsNew.swap")}
+            >
+              <ArrowLeftRight size={16} />
+            </button>
             <TagField
+              step={2}
               label={t("whatsNew.stage")}
+              help={t("whatsNew.stageHelp")}
               value={tags.stage}
               onChange={(stage) => setTags({ ...tags, stage })}
               tags={tagList}
               loading={repoTags.isPending && !freeText}
-              placeholder="9f8e7d6-131-v1.5.0"
+              placeholder="v1.5.0"
             />
             <ActionButton
               type="submit"
-              disabled={!tags.production.trim() || !tags.stage.trim() || compare.isPending}
+              disabled={!production || !stage || problem === "same" || compare.isPending}
               icon={compare.isPending ? <RefreshCw size={16} className="spin" /> : <Clapperboard size={16} />}
             >
               {compare.isPending ? t("whatsNew.working") : t("whatsNew.make")}
             </ActionButton>
-            <p className="muted whats-new-hint">{tagList ? t("whatsNew.tagsHint") : t("whatsNew.tagHint")}</p>
+            <div className="whats-new-summary">
+              {problem === "same" ? (
+                <Alert tone="warn">{t("whatsNew.same")}</Alert>
+              ) : problem === "swapped" ? (
+                <Alert tone="warn">{fill(t("whatsNew.swapped"), { production, stage })}</Alert>
+              ) : production && stage ? (
+                <p className="whats-new-plan">
+                  {t("whatsNew.planBefore")} <strong>{stage}</strong> <ArrowRight size={14} /> {t("whatsNew.planMiddle")} <strong>{production}</strong>
+                </p>
+              ) : null}
+              {!tagList ? <p className="muted">{t("whatsNew.tagHint")}</p> : null}
+            </div>
           </form>
 
           {compare.isError ? (
@@ -147,27 +177,40 @@ export function WhatsNewPage() {
   );
 }
 
-// A dropdown of the repository's tags, or a text field when the runner cannot list them.
+// A numbered, explained dropdown of the repository's tags, or a text field when the runner cannot list them.
 function TagField({
+  help,
   label,
   loading,
   onChange,
   placeholder,
+  step,
   tags,
   value
 }: {
+  help: string;
   label: string;
   loading: boolean;
   onChange: (value: string) => void;
   placeholder: string;
+  step: number;
   tags: RepoTag[] | null;
   value: string;
 }) {
   const { t } = useT();
+  const heading = (
+    <>
+      <span className="whats-new-label">
+        <b className="whats-new-step">{step}</b>
+        {label}
+      </span>
+      <small className="muted">{help}</small>
+    </>
+  );
   if (!tags && !loading) {
     return (
-      <label className="form-field">
-        <span>{label}</span>
+      <label className="form-field whats-new-field">
+        {heading}
         <input value={value} onChange={(event) => onChange(event.target.value)} placeholder={placeholder} spellCheck={false} />
       </label>
     );
@@ -175,22 +218,30 @@ function TagField({
   // A tag compared before but no longer among the newest stays choosable.
   const kept = value && tags && !tags.some((tag) => tag.name === value);
   return (
-    <label className="form-field">
-      <span>{label}</span>
+    <label className="form-field whats-new-field">
+      {heading}
       <select value={value} onChange={(event) => onChange(event.target.value)} disabled={loading}>
         {loading ? <option value={value}>{t("whatsNew.loadingTags")}</option> : null}
         {!loading && !value ? <option value="">{t("whatsNew.pickTag")}</option> : null}
         {kept ? <option value={value}>{value}</option> : null}
-        {tags?.map((tag) => (
+        {tags?.map((tag, index) => (
           <option key={tag.name} value={tag.name}>
             {tag.name}
-            {tag.sha ? ` · ${tag.sha.slice(0, 7)}` : ""}
-            {tag.date ? ` · ${new Date(tag.date).toLocaleDateString()}` : ""}
+            {tag.date ? `  —  ${ago(tag.date)}` : ""}
+            {index === 0 ? `  (${t("whatsNew.newest")})` : ""}
           </option>
         ))}
       </select>
     </label>
   );
+}
+
+// "5 hours ago", like GitHub's tag list.
+function ago(date: string) {
+  const seconds = (new Date(date).getTime() - Date.now()) / 1000;
+  const units: [Intl.RelativeTimeFormatUnit, number][] = [["year", 31_536_000], ["month", 2_592_000], ["day", 86_400], ["hour", 3_600], ["minute", 60]];
+  const [unit, size] = units.find(([, size]) => Math.abs(seconds) >= size) ?? ["minute", 60];
+  return new Intl.RelativeTimeFormat(undefined, { numeric: "auto" }).format(Math.round(seconds / size), unit);
 }
 
 function WhatsNewResult({ data }: { data: WhatsNew }) {
