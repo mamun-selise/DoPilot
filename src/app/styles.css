@@ -535,6 +535,14 @@ tbody tr:last-child td { border-bottom: 0; }
 .waf-history-actions .icon-button { border-color: hsl(var(--border)); }
 .waf-purge { align-items: center; display: inline-flex; font-size: 13px; gap: 8px; margin-left: auto; }
 .waf-purge input { border: 1px solid hsl(var(--border)); border-radius: var(--radius); padding: 0 6px; width: 64px; }
+
+/* Pen test (reuses the WAF tester's panels, tags and tables) */
+.pt-counts { display: inline-flex; flex-wrap: wrap; gap: 4px; }
+.pt-tag-low { background: hsl(210 80% 50% / 0.14); color: hsl(210 80% 42%); }
+.pt-severity { width: 1%; white-space: nowrap; }
+.pt-fix { font-size: 13px; margin: 4px 0 0; }
+.pt-evidence { margin-top: 6px; max-height: 120px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.waf-result section { display: grid; gap: 6px; }
 @media (max-width: 1100px) {
   .waf-grid { grid-template-columns: 1fr; }
   .waf-search { grid-column: auto; }

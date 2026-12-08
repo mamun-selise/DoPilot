@@ -15,6 +15,7 @@ import { EnvironmentsPage } from "../../features/release/EnvironmentsPage";
 import { WhatsNewPage } from "../../features/release/WhatsNewPage";
 import { RunnersPage } from "../../features/runners/RunnersPage";
 import { WafTesterPage } from "../../features/waf/WafTesterPage";
+import { PenTestPage } from "../../features/pentest/PenTestPage";
 
 const protectedRoutes = {
   "/": ProfilePage,
@@ -28,6 +29,7 @@ const protectedRoutes = {
   "/release/environments": EnvironmentsPage,
   "/release/whats-new": WhatsNewPage,
   "/waf-tester": WafTesterPage,
+  "/pen-test": PenTestPage,
   "/error": ErrorPage
 };
 

@@ -1,3 +1,4 @@
+using DoPilot.Api.PenTest;
 using DoPilot.Api.Runners;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 
@@ -54,6 +55,8 @@ builder.Services.AddSingleton(kora);
 builder.Services.AddSingleton<RunnerRegistry>();
 builder.Services.AddSingleton<ReleaseQueues>();
 builder.Services.AddSingleton<UserDirectory>();
+builder.Services.AddSingleton(builder.Configuration.GetSection("PenTest").Get<PenTestOptions>() ?? new PenTestOptions());
+builder.Services.AddSingleton<PenTestScanner>();
 
 builder.Services.AddResponseCompression(options => options.EnableForHttps = true);
 builder.Services.Configure<Microsoft.AspNetCore.ResponseCompression.BrotliCompressionProviderOptions>(options => options.Level = System.IO.Compression.CompressionLevel.Optimal);
@@ -97,6 +100,23 @@ app.MapGet("/api/session/diagnose", async (HttpRequest request, IHttpClientFacto
     var origin = BlocksSessionHandler.AppOrigin(request, options);
     return Results.Ok(new { cookieNames = names, origin, iamWithOrigin = await Ask(origin), iamWithoutOrigin = await Ask(null) });
 });
+// Pen test: header, cookie, CORS and TLS checks of the sites listed under PenTest:Targets, and no others.
+app.MapGet("/api/pentest/targets", (PenTestOptions options) =>
+    options.Targets.Select(target => new { target.Name, target.Environment, target.Url })).RequireAuthorization();
+app.MapPost("/api/pentest/scan", async (PenTestScanRequest request, PenTestScanner scanner, System.Security.Claims.ClaimsPrincipal user, CancellationToken cancellationToken) =>
+{
+    if (scanner.Find(request.Url) is not { } target)
+        return Results.BadRequest(new { error = "This site is not on the pen test list (PenTest:Targets)." });
+    var scannedBy = user.FindFirst("name")?.Value ?? user.FindFirst("email")?.Value ?? user.FindFirst("sub")?.Value ?? "?";
+    try
+    {
+        return Results.Ok(await scanner.ScanAsync(target, request.Path, scannedBy, cancellationToken));
+    }
+    catch (PenTestRefusedException refused)
+    {
+        return Results.BadRequest(new { error = refused.Message });
+    }
+}).RequireAuthorization();
 app.MapHub<RunnersHub>("/hubs/runners");
 // `npm i -g https://<domain>/kora` installs the latest CLI tarball.
 app.MapGet("/kora", (IWebHostEnvironment env, HttpResponse response) =>
