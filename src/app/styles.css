@@ -537,12 +537,17 @@ tbody tr:last-child td { border-bottom: 0; }
 .waf-purge input { border: 1px solid hsl(var(--border)); border-radius: var(--radius); padding: 0 6px; width: 64px; }
 
 /* Pen test (reuses the WAF tester's panels, tags and tables) */
+.pt-site { flex: 1; min-width: 260px; }
+.pt-site input { flex: 1; min-width: 0; width: auto; }
 .pt-counts { display: inline-flex; flex-wrap: wrap; gap: 4px; }
 .pt-tag-low { background: hsl(210 80% 50% / 0.14); color: hsl(210 80% 42%); }
 .pt-severity { width: 1%; white-space: nowrap; }
 .pt-fix { font-size: 13px; margin: 4px 0 0; }
 .pt-evidence { margin-top: 6px; max-height: 120px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .waf-result section { display: grid; gap: 6px; }
+.pt-actions { display: inline-flex; flex-wrap: wrap; gap: 6px; }
+.pt-dialog { display: grid; gap: 12px; max-height: 65vh; overflow: auto; padding-right: 4px; }
+.pt-dialog h4 { color: hsl(var(--muted-foreground)); font-size: 13px; margin: 4px 0 0; text-transform: uppercase; }
 @media (max-width: 1100px) {
   .waf-grid { grid-template-columns: 1fr; }
   .waf-search { grid-column: auto; }

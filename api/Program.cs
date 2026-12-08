@@ -100,16 +100,19 @@ app.MapGet("/api/session/diagnose", async (HttpRequest request, IHttpClientFacto
     var origin = BlocksSessionHandler.AppOrigin(request, options);
     return Results.Ok(new { cookieNames = names, origin, iamWithOrigin = await Ask(origin), iamWithoutOrigin = await Ask(null) });
 });
-// Pen test: header, cookie, CORS and TLS checks of the sites listed under PenTest:Targets, and no others.
-app.MapGet("/api/pentest/targets", (PenTestOptions options) =>
-    options.Targets.Select(target => new { target.Name, target.Environment, target.Url })).RequireAuthorization();
+// Pen test: header, cookie, CORS and TLS checks of the sites listed under PenTest:Targets, or of a typed-in site the
+// user confirms they may test (within PenTest:AllowedDomains when set).
+app.MapGet("/api/pentest/targets", (PenTestOptions options) => new
+{
+    Targets = options.Targets.Select(target => new { target.Name, target.Environment, target.Url }),
+    options.AllowedDomains
+}).RequireAuthorization();
 app.MapPost("/api/pentest/scan", async (PenTestScanRequest request, PenTestScanner scanner, System.Security.Claims.ClaimsPrincipal user, CancellationToken cancellationToken) =>
 {
-    if (scanner.Find(request.Url) is not { } target)
-        return Results.BadRequest(new { error = "This site is not on the pen test list (PenTest:Targets)." });
     var scannedBy = user.FindFirst("name")?.Value ?? user.FindFirst("email")?.Value ?? user.FindFirst("sub")?.Value ?? "?";
     try
     {
+        var target = scanner.Resolve(request.Url, request.Authorized);
         return Results.Ok(await scanner.ScanAsync(target, request.Path, scannedBy, cancellationToken));
     }
     catch (PenTestRefusedException refused)
