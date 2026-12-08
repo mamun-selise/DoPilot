@@ -545,6 +545,11 @@ tbody tr:last-child td { border-bottom: 0; }
 .pt-fix { font-size: 13px; margin: 4px 0 0; }
 .pt-evidence { margin-top: 6px; max-height: 120px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .waf-result section { display: grid; gap: 6px; }
+.pt-mode { margin-bottom: 12px; max-width: 360px; }
+.pt-project-summary { display: flex; flex-wrap: wrap; gap: 6px; }
+.pt-project-summary .chip { font-size: 11px; white-space: normal; overflow-wrap: anywhere; }
+.pt-chip-warn { background: hsl(var(--warning-bg)); color: hsl(var(--warning-fg)); }
+.pt-scope { font-size: 11px; margin-left: 8px; padding: 2px 8px; white-space: normal; overflow-wrap: anywhere; }
 .pt-actions { display: inline-flex; flex-wrap: wrap; gap: 6px; }
 .pt-dialog { display: grid; gap: 12px; max-height: 65vh; overflow: auto; padding-right: 4px; }
 .pt-dialog h4 { color: hsl(var(--muted-foreground)); font-size: 13px; margin: 4px 0 0; text-transform: uppercase; }

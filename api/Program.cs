@@ -102,10 +102,24 @@ app.MapGet("/api/session/diagnose", async (HttpRequest request, IHttpClientFacto
 });
 // Pen test: header, cookie, CORS and TLS checks of the sites listed under PenTest:Targets, or of a typed-in site the
 // user confirms they may test (within PenTest:AllowedDomains when set).
-app.MapGet("/api/pentest/targets", (PenTestOptions options) => new
+app.MapGet("/api/pentest/targets", (PenTestOptions options, PenTestScanner scanner) => new
 {
     Targets = options.Targets.Select(target => new { target.Name, target.Environment, target.Url }),
-    options.AllowedDomains
+    options.AllowedDomains,
+    Credentials = scanner.Credentials()
+}).RequireAuthorization();
+// A project: its frontends and its API, the API reached with a client-credentials token whose secret stays here.
+app.MapPost("/api/pentest/project-scan", async (PenTestProjectScanRequest request, PenTestScanner scanner, System.Security.Claims.ClaimsPrincipal user, CancellationToken cancellationToken) =>
+{
+    var scannedBy = user.FindFirst("name")?.Value ?? user.FindFirst("email")?.Value ?? user.FindFirst("sub")?.Value ?? "?";
+    try
+    {
+        return Results.Ok(await scanner.ScanProjectAsync(request, scannedBy, cancellationToken));
+    }
+    catch (PenTestRefusedException refused)
+    {
+        return Results.BadRequest(new { error = refused.Message });
+    }
 }).RequireAuthorization();
 app.MapPost("/api/pentest/scan", async (PenTestScanRequest request, PenTestScanner scanner, System.Security.Claims.ClaimsPrincipal user, CancellationToken cancellationToken) =>
 {
